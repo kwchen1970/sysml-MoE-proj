@@ -8,9 +8,11 @@
 #   BF16, gated MLP, eager timing (graph launches = 0)
 # Timed iterations are capped at 4, with 1 warmup.
 
-REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-BIN="${REPO_ROOT}/csrc/cmake-build-release/testFlashMoE"
-RESULT_DIR="${REPO_ROOT}/project/results"
+# This file lives in project/scripts/benchmark_confirmation/ → repo root is ../../..
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+# Allow PAPER/EPI47 A/B by exporting BIN before run_case.
+BIN="${BIN:-${REPO_ROOT}/csrc/cmake-build-release/testFlashMoE}"
+RESULT_DIR="${RESULT_DIR:-${REPO_ROOT}/project/results}"
 RAW_DIR="${RESULT_DIR}/raw"
 mkdir -p "$RAW_DIR"
 

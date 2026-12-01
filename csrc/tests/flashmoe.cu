@@ -16,7 +16,6 @@
 
 #include "common.cuh"
 #include "project_trace_host.cuh"
-#include "single_node_init.cuh"
 
 template<typename TileGEMM, typename Activation, flashmoe::MLPMatmulType mt, typename ElementC, typename Element>
 __device__ __forceinline__
@@ -314,8 +313,9 @@ void kickstart(const Options& opts) {
       .append(", E: ").append(std::to_string(opts.E))
       .append(", k: ").append(std::to_string(opts.k))};
 #endif
-  const auto runtime = flashmoe_bench::initialize();
-  const uint devId = runtime.device;
+  nvshmem_init();
+  const uint devId = nvshmem_team_my_pe(NVSHMEMX_TEAM_NODE);
+  CHECK_CUDA(cudaSetDevice(devId));
   cudaStream_t stream;
   CHECK_CUDA(cudaStreamCreate(&stream));
 
@@ -339,8 +339,6 @@ void kickstart(const Options& opts) {
     fflush(stdout); // ensures the header shows up first, especially relevant in large world size runs.
   }
   nvshmem_sync_all(); // this is needed to force initialization of NVSHMEM state.
-  std::fprintf(stderr, "[FlashMoE rank=%d] NVSHMEM device-state synchronization OK\n", epRank);
-  std::fflush(stderr);
 
   if (opts.E % world != 0) {
     throw std::runtime_error("E should be a multiple of world");
@@ -370,9 +368,15 @@ void kickstart(const Options& opts) {
   using Config = flashmoe::moe::MoEConfig<Element, Arch, threads, cm, mt, GEMM0Tile, GEMM1Tile>;
 
   const auto roundEC = cute::ceil_div(opts.EC, bM) * bM;
-  constexpr auto GEMM0Sz = cutlass::round_up(cute::max(sizeof(Element) * bK0 * pSK0 * (bM + bN0),
-    sizeof(Element) * bM * bN0) + (mt == flashmoe::MLPMatmulType::gated ? sizeof(Element) * bM * bN0 : 0),
-    flashmoe::MAX_ALIGNMENT);
+  using TileG0Host = flashmoe::tile::CollectiveMainloop<bM, bN0, bK0, Arch, Element, AccumType, threads, pSK0>;
+  constexpr auto gemm0AB = (mt == flashmoe::MLPMatmulType::gated && bN0 <= 64)
+    ? TileG0Host::SharedSizeABGated::value
+    : TileG0Host::SharedSizeAB::value;
+  // NCU10: shared-A reg-gate drops gateCache; two-pass still needs it.
+  constexpr auto gateCacheBytes = (mt == flashmoe::MLPMatmulType::gated && bN0 > 64)
+    ? sizeof(Element) * bM * bN0 : 0;
+  constexpr auto GEMM0Sz = cutlass::round_up(cute::max(gemm0AB, sizeof(Element) * bM * bN0)
+    + gateCacheBytes, flashmoe::MAX_ALIGNMENT);
   constexpr auto GEMM1Sz = cutlass::round_up(cute::max(sizeof(Element) * bK1 * pSK1 * (bM + bN1),
     sizeof(Element) * bM * bN1), flashmoe::MAX_ALIGNMENT);
 
@@ -581,13 +585,20 @@ void kickstart(const Options& opts) {
       }
     }
   };
-  // Initial correctness launch is never traced.
-#if !FLASHMOE_PROJECT_TRACE
+  // Record only the initial correctness launch. Timed repeats run after disabling tracing.
+#if FLASHMOE_PROJECT_TRACE
+  {
+    flashmoe::project_trace::Capture capture(blocks, epRank, world, opts.E);
+    flashMK(moeContext.topo, 1);
+    CHECK_CUDA(cudaPeekAtLastError());
+    capture.export_csv(stream);
+  }
+#else
   if (std::getenv("FLASHMOE_TRACE_PREFIX"))
     throw std::runtime_error("Trace requested from an uninstrumented build; use -DFLASHMOE_PROJECT_TRACE=ON");
-#endif
   flashMK(moeContext.topo, 1);
   CHECK_CUDA(cudaPeekAtLastError());
+#endif
   // check correctness
   using ActType = flashmoe::ActivationType<AccumType, act>::AT;
   reference<Config, mt, GEMM0Sz, GEMM1Sz, ActType, AccumType>(moeContext.tokenIndices, tokens,
@@ -604,10 +615,6 @@ void kickstart(const Options& opts) {
   exec.sync();
   // calculate error percentage
   const auto ep =  (1.0 - (static_cast<double>(num_matches()) / static_cast<double>(tC.TotalSize()))) * 100;
-#if FLASHMOE_PROJECT_TRACE
-  // Reserve recording storage before warmup without enabling recording.
-  flashmoe::project_trace::Capture capture(blocks, epRank, world, opts.E);
-#endif
   cudaEvent_t start, stop;
   CHECK_CUDA(cudaEventCreate(&start));
   CHECK_CUDA(cudaEventCreate(&stop));
@@ -661,17 +668,6 @@ void kickstart(const Options& opts) {
     CHECK_CUDA(cudaEventElapsedTime(&m_ms, start, stop));
     m_time_ms = m_ms / static_cast<float>(opts.runs);
   }
-#if FLASHMOE_PROJECT_TRACE
-  if (capture.requested()) {
-    // A single ordinary launch AFTER warmup/timing, outside measured latency.
-    // Synchronize PEs so recording setup does not become artificial rank skew.
-    capture.start(stream);
-    MPI_Barrier(MPI_COMM_WORLD);
-    flashMK(moeContext.topo, 1);
-    CHECK_CUDA(cudaPeekAtLastError());
-    capture.export_csv(stream);
-  }
-#endif
   constexpr auto es = element_string<Element>();
   cudaDeviceProp prop{};
   CHECK_CUDA(cudaGetDeviceProperties(&prop, devId)); // Get properties for current rank
@@ -706,7 +702,6 @@ void kickstart(const Options& opts) {
   cudaEventDestroy(start);cudaEventDestroy(stop);
   nvshmem_finalize();
   cudaStreamDestroy(stream);
-  if (runtime.owns_mpi) MPI_Finalize();
 }
 
 __host__ __forceinline__
@@ -799,74 +794,83 @@ void drive(const int argc, char** argv) {
   if (k > E) {
     throw std::invalid_argument("k must be <= E");
   }
-  // to minimize instantiated templates
-  constexpr int bN0 = sizeof(Element) == 2 ? 128 : 64; // 144 for gpt-oss
-  constexpr int bN1 = bN0;
+  // EPI47: dispatch 62.5% (5/8). Abandon EPI46 pS1=2 (MARGINAL −0.595%; ARCH31/NCU41 rematch).
+  // Keep shared-A pS0=2, pS1=default, bounds=1, schedCap, full stIds.
+  // ≠ warp-TPS / launch_bounds / dyn TPS / pS1=2 / EPI38 dispatch50 / PreferL1 / pS0=1.
+  constexpr int bN1 = sizeof(Element) == 2 ? 128 : 64;
   constexpr int bK0 = cuda::std::is_same_v<Element, double> ? 32 : mt == flashmoe::MLPMatmulType::vanilla ? 64 :
-  arch >= 900 ? 64 : 32;
+  arch >= 800 ? 64 : 32;
   constexpr int bK1 = bK0;
+  constexpr auto pS = arch >= 900 ? 3 : arch >= 800
+    ? (mt == flashmoe::MLPMatmulType::gated ? 1 : 2)
+    : 1;
+  constexpr auto bM = cuda::std::is_same_v<Element, double> ? 64 : 128;
+  static_assert(bM >= 1);
   if (H <= bK0 || H % bK0 != 0 || H < bN1 || H % bN1 != 0) {
     throw std::invalid_argument("H is invalid");
   }
-  if (I <= bK1 || I % bK1 != 0 || I < bN0 || I % bN0 != 0) {
-    throw std::invalid_argument("I is invalid");
-  }
-  constexpr auto pS = arch >= 900 ? 3 : arch >= 800 ? 2 : 1; // Hopper 3
-  constexpr auto bM = cuda::std::is_same_v<Element, double> ? 64 : 128; // hopper, S >= 4096 -> bM = 256
-  static_assert(bM >= 1);
   if (S < 1 || (S > bM && S % bM != 0)) {
     throw std::invalid_argument("S is invalid for this benchmark");
   }
   if (E != 8 && E != 16 && E != 32 && E % 32 != 0) {
     throw std::invalid_argument("E must be 8, 16, 32, or a multiple of 32 for this benchmark");
   }
-  switch (E) {
-    // Any E, where E % world == 0 holds, is supported, we restrict to 8 here to minimize compilation times.
-    case 8: {
-      if (k > 1) {
-        kickstart<Element, AccumType, arch, bM, bN0, bK0, pS, bN1, bK1, pS, flashmoe::CombineMode::plural, act, mt,
-        flashmoe::GateReductionLevel::singleBlock, 8>(opts);
-      }
-      else {
-        kickstart<Element, AccumType, arch, bM, bN0, bK0, pS, bN1, bK1, pS, flashmoe::CombineMode::single, act, mt,
-        flashmoe::GateReductionLevel::singleBlock, 8>(opts);
-      }
+  // Shared-A helps mid-I k=2 sweeps; at k=6 (anchor) dual-accum is slower.
+  const bool useSharedA = (mt == flashmoe::MLPMatmulType::gated && arch >= 800 && sizeof(Element) == 2
+    && I < 4096 && k <= 2);
+  auto launch = [&](auto bN0C, auto pS0C, auto pS1C) {
+    constexpr int bN0 = decltype(bN0C)::value;
+    constexpr int pS0 = decltype(pS0C)::value;
+    constexpr int pS1 = decltype(pS1C)::value;
+    if (I <= bK1 || I % bK1 != 0 || I < bN0 || I % bN0 != 0) {
+      throw std::invalid_argument("I is invalid");
     }
-      break;
-    case 16: {
-      if (k > 1) {
-        kickstart<Element, AccumType, arch, bM, bN0, bK0, pS, bN1, bK1, pS, flashmoe::CombineMode::plural, act, mt,
-        flashmoe::GateReductionLevel::singleBlock, 16>(opts);
-      }
-      else {
-        kickstart<Element, AccumType, arch, bM, bN0, bK0, pS, bN1, bK1, pS, flashmoe::CombineMode::single, act, mt,
-        flashmoe::GateReductionLevel::singleBlock, 16>(opts);
-      }
-    }
-      break;
-    case 32: {
-      if (k > 1) {
-        kickstart<Element, AccumType, arch, bM, bN0, bK0, pS, bN1, bK1, pS, flashmoe::CombineMode::plural, act, mt,
-        flashmoe::GateReductionLevel::singleBlock, 32>(opts);
-      }
-      else {
-        kickstart<Element, AccumType, arch, bM, bN0, bK0, pS, bN1, bK1, pS, flashmoe::CombineMode::single, act, mt,
-        flashmoe::GateReductionLevel::singleBlock, 32>(opts);
-      }
-    }
-    break;
-    default: {
-      if (E % 32 == 0) {
+    switch (E) {
+      case 8:
         if (k > 1) {
-          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS, bN1, bK1, pS, flashmoe::CombineMode::plural, act, mt,
-          flashmoe::GateReductionLevel::multiBlock, 32>(opts);
+          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::plural, act, mt,
+          flashmoe::GateReductionLevel::singleBlock, 8>(opts);
+        } else {
+          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::single, act, mt,
+          flashmoe::GateReductionLevel::singleBlock, 8>(opts);
         }
-        else {
-          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS, bN1, bK1, pS, flashmoe::CombineMode::single, act, mt,
-          flashmoe::GateReductionLevel::multiBlock, 32>(opts);
+        break;
+      case 16:
+        if (k > 1) {
+          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::plural, act, mt,
+          flashmoe::GateReductionLevel::singleBlock, 16>(opts);
+        } else {
+          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::single, act, mt,
+          flashmoe::GateReductionLevel::singleBlock, 16>(opts);
         }
-      }
+        break;
+      case 32:
+        if (k > 1) {
+          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::plural, act, mt,
+          flashmoe::GateReductionLevel::singleBlock, 32>(opts);
+        } else {
+          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::single, act, mt,
+          flashmoe::GateReductionLevel::singleBlock, 32>(opts);
+        }
+        break;
+      default:
+        if (E % 32 == 0) {
+          if (k > 1) {
+            kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::plural, act, mt,
+            flashmoe::GateReductionLevel::multiBlock, 32>(opts);
+          } else {
+            kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::single, act, mt,
+            flashmoe::GateReductionLevel::multiBlock, 32>(opts);
+          }
+        }
+        break;
     }
+  };
+  if (useSharedA) {
+    // EPI47: ARCH6 shared-A pS0=2 + gated default pS1; dispatch 62.5% in moe::forward.
+    launch(cute::Int<64>{}, cute::Int<2>{}, cute::Int<pS>{});
+  } else {
+    launch(cute::Int<sizeof(Element) == 2 ? 128 : 64>{}, cute::Int<pS>{}, cute::Int<pS>{});
   }
 }
 

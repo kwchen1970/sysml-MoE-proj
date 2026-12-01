@@ -77,8 +77,16 @@ namespace flashmoe::moe
     using Element = Config::DType;
 
     constexpr int bM = bM0;
-    constexpr auto GEMM0Sz = cutlass::round_up(cute::max(sizeof(Element) * bK0 * pSK0 * (bM + bN0),
-    sizeof(Element) * bM * bN0) + (mt == MLPMatmulType::gated ? sizeof(Element) * bM * bN0 : 0), MAX_ALIGNMENT);
+    using TileG0 = tile::CollectiveMainloop<bM0, bN0, bK0, Config::Arch::value, Element,
+      typename Config::AccumType, threads, pSK0>;
+    // Shared-A (bN0<=64): NCU10 reg-gate frees gateCache; wide two-pass keeps it.
+    constexpr auto gemm0AB = (mt == MLPMatmulType::gated && bN0 <= 64)
+      ? TileG0::SharedSizeABGated::value
+      : TileG0::SharedSizeAB::value;
+    constexpr auto gateCacheBytes = (mt == MLPMatmulType::gated && bN0 > 64)
+      ? sizeof(Element) * bM * bN0 : 0;
+    constexpr auto GEMM0Sz = cutlass::round_up(cute::max(gemm0AB, sizeof(Element) * bM * bN0)
+      + gateCacheBytes, MAX_ALIGNMENT);
     constexpr auto GEMM1Sz = cutlass::round_up(cute::max(sizeof(Element) * bK1 * pSK1 * (bM + bN1),
       sizeof(Element) * bM * bN1), MAX_ALIGNMENT);
     const auto dispatchSz = E * (sizeof(PEL) + sizeof(int));
@@ -94,7 +102,10 @@ namespace flashmoe::moe
     const uint& k, const int& blocksPerSM, const int& numSMs) {
     const auto processorBlocks = cute::ceil_div(S * k, bM) * ((I / bN0) + (H / bN1));
     const auto dispatchBlocks = cute::min(dispatchSuperBlockSize(E) * E, MAX_DISPATCH_BLOCKS);
-    return cute::max(cute::min(cute::max(processorBlocks, dispatchBlocks) + 1, blocksPerSM * numSMs), 2);
+    // EPI32: occupancy>2 can exceed scheduler::MAX_PROCESSORS (256 @ PSS=8). Cap grid.
+    const auto hwCap = blocksPerSM * numSMs;
+    const auto schedCap = scheduler::MAX_PROCESSORS + 1; // processors = blocks-1
+    return cute::max(cute::min(cute::max(processorBlocks, dispatchBlocks) + 1, cute::min(hwCap, schedCap)), 2);
   }
   struct KernelArgs {
     __host__ __forceinline__
@@ -162,6 +173,8 @@ namespace flashmoe::moe
     Activation a,
     Topology topo
   >
+  // EPI47: bounds=1. Dispatch CTA share 75%→62.5% (5/8). Abandon EPI46 pS1=2 rematch.
+  // ≠ warp-TPS / launch_bounds / dyn TPS / pS1=2 / EPI38 dispatch50 / PreferL1 / pS0=1.
   __launch_bounds__(Config::Threads::value, 1)
   __global__  void forward(const __grid_constant__ KernelArgs kArgs, const __grid_constant__ Context ctx) {
     FLASHMOE_TRACE_BEGIN();
@@ -187,7 +200,7 @@ namespace flashmoe::moe
       ctx.symHeap, ctx.nLx, roundEC, kArgs.H, sizeof(DataType)
     };
     const auto processors = gridDim.x - 1;
-    const auto dispatchProcessors = cute::max((processors * 3) / 4, 1); // 75%
+    const auto dispatchProcessors = cute::max((processors * 5) / 8, 1); // EPI47: 62.5%
     const auto superBlockSize = min(dispatchSuperBlockSize(kArgs.E), dispatchProcessors);
     const auto dispatchBlocks = cuda::round_down(cute::min(superBlockSize * kArgs.E, MAX_DISPATCH_BLOCKS, dispatchProcessors), superBlockSize);
     if (blockIdx.x == gridDim.x - 1) {
@@ -239,7 +252,9 @@ namespace flashmoe::moe
     (flashWorkspace, kArgs.S, kArgs.H, kArgs.I, roundEC, kArgs.flagColStride, tilesN0, tilesN1,
       expertUp, expertUpV,  biasUp, biasUpV,
       static_cast<AccumType>(kArgs.swishAlpha), static_cast<AccumType>(kArgs.swishBeta),
-      expertDown, biasDown, ctx.tokenIndices, moeOut, producerBM, stateNumber, symHeap, pA);
+      expertDown, biasDown, ctx.tokenIndices, moeOut, producerBM,
+      ctx.consumerCombineBitMap, static_cast<uint>(kArgs.E), static_cast<uint>(ecTilesM),
+      stateNumber, symHeap, pA);
     __syncthreads();
     if (!threadIdx.x) {
       // for the next epoch
