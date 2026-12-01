@@ -17,7 +17,7 @@ RAW_DIR="${RESULT_DIR}/raw"
 mkdir -p "$RAW_DIR"
 
 # shellcheck disable=SC1091
-source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 
 paper_header() {
   local out=$1
