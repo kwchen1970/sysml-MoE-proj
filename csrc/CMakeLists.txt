@@ -286,3 +286,7 @@ option(FLASHMOE_PROJECT_TRACE "Enable bounded project device recorder in testFla
 if(FLASHMOE_PROJECT_TRACE)
   target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_PROJECT_TRACE=1)
 endif()
+
+# Team experiment: tile height for testFlashMoE (128 = upstream default).
+set(FLASHMOE_TEST_BM "128" CACHE STRING "Rows per tile (bM) for testFlashMoE")
+target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_TEST_BM=${FLASHMOE_TEST_BM})

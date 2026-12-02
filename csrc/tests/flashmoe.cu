@@ -812,7 +812,11 @@ void drive(const int argc, char** argv) {
     throw std::invalid_argument("I is invalid");
   }
   constexpr auto pS = arch >= 900 ? 3 : arch >= 800 ? 2 : 1; // Hopper 3
-  constexpr auto bM = cuda::std::is_same_v<Element, double> ? 64 : 128; // hopper, S >= 4096 -> bM = 256
+#ifndef FLASHMOE_TEST_BM
+#define FLASHMOE_TEST_BM 128
+#endif
+  // Team experiment: tile height (rows per tile) selectable at build time, e.g. -DFLASHMOE_TEST_BM=64.
+  constexpr auto bM = cuda::std::is_same_v<Element, double> ? 64 : FLASHMOE_TEST_BM;
   static_assert(bM >= 1);
   if (S < 1 || (S > bM && S % bM != 0)) {
     throw std::invalid_argument("S is invalid for this benchmark");
