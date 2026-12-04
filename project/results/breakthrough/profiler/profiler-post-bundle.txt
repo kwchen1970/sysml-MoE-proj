@@ -1,0 +1,428 @@
+######## JOB 62572652 summarize.py
+| case | timed ms | kernel span ms | outside kernel | dispatch | wait_arrival | gemm0 | gemm1 | combine | wait_dep | sched_overhead | exit_idle | named |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| EPI47F_g1_S4096_E32 | 1.612 | 1.632 | -0.020 | 0.050 (3%) | 0.051 (3%) | 0.729 (45%) | 0.661 (40%) | 0.000 (0%) | 0.029 (2%) | 0.050 (3%) | 0.062 (4%) | 97% |
+| EPI47F_g4_S4096_E128 | 4.080 | 4.168 | -0.087 | 0.104 (3%) | 0.062 (1%) | 2.174 (52%) | 0.856 (21%) | 0.334 (8%) | 0.407 (10%) | 0.207 (5%) | 0.023 (1%) | 95% |
+| EPI47F_g4_S4096_E32 | 1.653 | 1.671 | -0.018 | 0.098 (6%) | 0.058 (3%) | 0.678 (41%) | 0.394 (24%) | 0.297 (18%) | 0.049 (3%) | 0.060 (4%) | 0.037 (2%) | 96% |
+| PAPER_g1_S4096_E32 | 1.968 | 2.000 | -0.032 | 0.051 (3%) | 0.051 (3%) | 1.046 (52%) | 0.440 (22%) | 0.310 (16%) | 0.021 (1%) | 0.048 (2%) | 0.032 (2%) | 98% |
+| PAPER_g4_S4096_E128 | 4.086 | 4.076 | +0.010 | 0.066 (2%) | 0.051 (1%) | 2.445 (60%) | 0.940 (23%) | 0.341 (8%) | 0.093 (2%) | 0.113 (3%) | 0.027 (1%) | 97% |
+| PAPER_g4_S4096_E32 | 1.925 | 1.971 | -0.046 | 0.095 (5%) | 0.051 (3%) | 0.979 (50%) | 0.428 (22%) | 0.305 (15%) | 0.027 (1%) | 0.048 (2%) | 0.037 (2%) | 98% |
+
+| case | dispatch | arrival | gemm0 | gemm1 | combine | drain | rank end spread ms |
+|---|---|---|---|---|---|---|---|
+| EPI47F_g1_S4096_E32 | 0.095 | 0.019 | 0.841 | 0.675 | 0.000 | 0.002 | 0.000 |
+| EPI47F_g4_S4096_E128 | 0.268 | 0.139 | 2.489 | 1.115 | 0.154 | 0.002 | 0.039 |
+| EPI47F_g4_S4096_E32 | 0.222 | 0.026 | 0.817 | 0.533 | 0.069 | 0.002 | 0.051 |
+| PAPER_g1_S4096_E32 | 0.096 | 0.031 | 1.202 | 0.554 | 0.115 | 0.002 | 0.000 |
+| PAPER_g4_S4096_E128 | 0.182 | 0.124 | 2.594 | 1.051 | 0.123 | 0.002 | 0.090 |
+| PAPER_g4_S4096_E32 | 0.217 | 0.028 | 1.138 | 0.466 | 0.121 | 0.002 | 0.073 |
+
+| case | GEMM0 tiles x mean us | GEMM1 tiles x mean us | combine tiles x mean us |
+|---|---|---|---|
+| EPI47F_g1_S4096_E32 | 2048 x 77 | 1024 x 139 | - |
+| EPI47F_g4_S4096_E128 | 4096 x 114 | 2048 x 90 | 2048 x 35 |
+| EPI47F_g4_S4096_E32 | 2048 x 71 | 1024 x 83 | 1024 x 62 |
+| PAPER_g1_S4096_E32 | 1024 x 220 | 1024 x 92 | 1024 x 65 |
+| PAPER_g4_S4096_E128 | 2048 x 257 | 2048 x 99 | 2048 x 36 |
+| PAPER_g4_S4096_E32 | 1024 x 206 | 1024 x 90 | 1024 x 64 |
+
+| case | last dispatch issue | last local arrival | remote arrival p50 | last remote arrival | first combine put | last combine put | last local GEMM1 flag | remote GEMM1 flag p50 | last remote GEMM1 flag | dispatch lat p50/max us |
+|---|---|---|---|---|---|---|---|---|---|---|
+| EPI47F_g4_S4096_E128 | 0.265 | 0.407 | nan | nan | nan | nan | 4.120 | nan | nan | 95.6/246.0 |
+| EPI47F_g4_S4096_E32 | 0.220 | 0.249 | nan | nan | nan | nan | 1.591 | nan | nan | 21.4/47.4 |
+| PAPER_g4_S4096_E128 | 0.179 | 0.306 | nan | nan | nan | nan | 3.937 | nan | nan | 93.9/191.6 |
+| PAPER_g4_S4096_E32 | 0.214 | 0.245 | nan | nan | nan | nan | 1.856 | nan | nan | 21.3/52.6 |
+######## JOB 62572652 comm_table.py
+### put_bw GB/s (unidirectional unless noted)
+| run | 4K | 16K | 64K | 256K | 512K | 1M | 4M | 16M | 64M | peak |
+|---|---|---|---|---|---|---|---|---|---|---|
+| nvl_put_bw_c1 (shmem_put_bw_uni) | 1.59 | 5.79 | 14.93 | 24.72 | 27.86 | 29.82 | 31.76 | 32.07 | 25.85 | 32.07 |
+| nvl_put_bw_c108 (shmem_put_bw_uni) | 1.14 | 4.54 | 16.54 | 40.18 | 55.80 | 64.62 | 79.30 | 83.06 | 87.04 | 87.04 |
+| nvl_put_bw_c32 (shmem_put_bw_uni) | 1.16 | 4.76 | 17.64 | 43.48 | 58.64 | 70.76 | 83.15 | 87.31 | 88.25 | 88.25 |
+| nvl_put_bw_c8 (shmem_put_bw_uni) | 1.23 | 4.83 | 17.87 | 45.31 | 59.80 | 72.34 | 83.37 | 87.18 | 88.08 | 88.08 |
+
+### latency us (one-sided put thread scope, put+signal ping-pong round trip)
+| nvl_put_lat shmem_put_latency Thread | 8B=2.78 | 1024B=9.03 | 65536B=414.92 | 262144B=1642.04 | 1048576B=6553.70 | 4194304B=26206.46 |
+| nvl_put_lat shmem_put_latency Warp | 8B=2.89 | 1024B=3.02 | 65536B=26.57 | 262144B=97.48 | 1048576B=381.12 | 4194304B=1516.04 |
+| nvl_put_lat shmem_put_latency Block | 8B=2.96 | 1024B=2.92 | 65536B=6.65 | 262144B=17.67 | 1048576B=62.58 | 4194304B=238.49 |
+| nvl_sig_pingpong shmem_put_ping_lat None | 8B=7.82 | 1024B=21.41 | 65536B=956.29 | 262144B=3785.08 | 1048576B=15121.61 | 4194304B=60448.27 |
+
+### alltoall (size per PE-pair B: latency us / algbw GB/s / busbw GB/s)
+| nvl_alltoall4 | 1024B=13us/0.1/0.1 | 4096B=13us/0.3/0.2 | 16384B=14us/1.2/0.9 | 65536B=15us/4.4/3.3 | 262144B=20us/12.8/9.6 | 1048576B=44us/23.7/17.8 | 4194304B=140us/29.9/22.4 | 16777216B=711us/23.6/17.7 | 67108864B=3369us/19.9/14.9 |
+######## JOB 62572022 summarize.py
+| case | timed ms | kernel span ms | outside kernel | dispatch | wait_arrival | gemm0 | gemm1 | combine | wait_dep | sched_overhead | exit_idle | named |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| EPI47F_g8_S16384_E32 | 12.430 | 13.077 | -0.647 | 0.224 (2%) | 1.116 (9%) | 2.771 (21%) | 1.506 (12%) | 1.143 (9%) | 6.020 (46%) | 0.254 (2%) | 0.043 (0%) | 98% |
+| EPI47F_g8_S4096_E32 | 3.001 | 3.058 | -0.058 | 0.070 (2%) | 0.285 (9%) | 0.672 (22%) | 0.381 (12%) | 0.287 (9%) | 1.261 (41%) | 0.062 (2%) | 0.041 (1%) | 98% |
+| PAPER_g8_S16384_E32 | 12.421 | 12.771 | -0.350 | 0.222 (2%) | 0.491 (4%) | 3.611 (28%) | 1.756 (14%) | 1.252 (10%) | 5.186 (41%) | 0.209 (2%) | 0.044 (0%) | 98% |
+| PAPER_g8_S4096_E32 | 3.053 | 3.139 | -0.086 | 0.068 (2%) | 0.173 (6%) | 0.904 (29%) | 0.408 (13%) | 0.323 (10%) | 1.164 (37%) | 0.057 (2%) | 0.041 (1%) | 98% |
+
+| case | dispatch | arrival | gemm0 | gemm1 | combine | drain | rank end spread ms |
+|---|---|---|---|---|---|---|---|
+| EPI47F_g8_S16384_E32 | 0.437 | 5.564 | 0.312 | 0.299 | 6.461 | 0.003 | 0.982 |
+| EPI47F_g8_S4096_E32 | 0.174 | 1.272 | 0.187 | 0.104 | 1.318 | 0.003 | 0.519 |
+| PAPER_g8_S16384_E32 | 0.440 | 5.269 | 1.211 | 0.236 | 5.612 | 0.003 | 1.428 |
+| PAPER_g8_S4096_E32 | 0.176 | 1.253 | 0.467 | 0.094 | 1.145 | 0.003 | 0.147 |
+
+| case | GEMM0 tiles x mean us | GEMM1 tiles x mean us | combine tiles x mean us |
+|---|---|---|---|
+| EPI47F_g8_S16384_E32 | 8192 x 73 | 4096 x 79 | 4096 x 60 |
+| EPI47F_g8_S4096_E32 | 2048 x 71 | 1024 x 80 | 1024 x 60 |
+| PAPER_g8_S16384_E32 | 4094 x 190 | 4094 x 92 | 4094 x 66 |
+| PAPER_g8_S4096_E32 | 1024 x 190 | 1024 x 86 | 1024 x 68 |
+
+| case | last dispatch issue | last local arrival | remote arrival p50 | last remote arrival | first combine put | last combine put | last local GEMM1 flag | remote GEMM1 flag p50 | last remote GEMM1 flag | dispatch lat p50/max us |
+|---|---|---|---|---|---|---|---|---|---|---|
+| EPI47F_g8_S16384_E32 | 0.433 | 0.461 | 3.984 | 6.001 | 3.260 | 6.610 | 5.438 | 9.994 | 13.008 | 943.5/7345.4 |
+| EPI47F_g8_S4096_E32 | 0.171 | 0.193 | 0.979 | 1.446 | 0.994 | 1.735 | 1.121 | 2.410 | 2.990 | 373.9/1691.7 |
+| PAPER_g8_S16384_E32 | 0.436 | 0.477 | 3.945 | 5.708 | 3.869 | 7.154 | 4.499 | 9.641 | 12.706 | 1138.0/6864.2 |
+| PAPER_g8_S4096_E32 | 0.174 | 0.194 | 1.027 | 1.429 | 1.173 | 1.989 | 1.311 | 2.402 | 3.076 | 336.0/1688.1 |
+######## JOB 62572022 comm_table.py
+### put_bw GB/s (unidirectional unless noted)
+| run | 4K | 16K | 64K | 256K | 512K | 1M | 4M | 16M | 64M | peak |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ss_put_bw_c1 (shmem_put_bw_uni) | 0.82 | 3.22 | 12.60 | 20.86 | 22.49 | 23.38 | 24.02 | 24.06 | 23.85 | 24.15 |
+| ss_put_bw_c108 (shmem_put_bw_uni) | 0.03 | 0.10 | 1.32 | 5.20 | 10.68 | 21.02 | 23.04 | 23.91 | 23.92 | 23.92 |
+| ss_put_bw_c32 (shmem_put_bw_uni) | 0.06 | 1.04 | 3.99 | 16.31 | 22.28 | 23.00 | 22.98 | 24.05 | 23.97 | 24.11 |
+| ss_put_bw_c32_bidir (shmem_put_bw_bidi) | 0.16 | 2.03 | 7.99 | 31.65 | 37.44 | 39.87 | 35.98 | 36.02 | 37.07 | 41.07 |
+| ss_put_bw_c32_gdrcopy (shmem_put_bw_uni) | 0.08 | 0.99 | 3.82 | 15.46 | 20.36 | 23.23 | 23.63 | 24.00 | 23.82 | 24.15 |
+| ss_put_bw_c32_hostreg (shmem_put_bw_uni) | 0.08 | 1.05 | 4.15 | 16.42 | 22.15 | 23.25 | 24.01 | 24.20 | 23.99 | 24.20 |
+| ss_put_bw_c32_rdzv64k (shmem_put_bw_uni) | 0.08 | 1.05 | 4.20 | 16.56 | 22.08 | 22.75 | 23.93 | 23.50 | 24.00 | 24.12 |
+| ss_put_bw_c8 (shmem_put_bw_uni) | 0.70 | 2.89 | 11.45 | 20.59 | 21.72 | 22.62 | 23.08 | 23.99 | 23.98 | 23.99 |
+
+### latency us (one-sided put thread scope, put+signal ping-pong round trip)
+| ss_put_lat shmem_put_latency Thread | 8B=10.35 | 1024B=10.24 | 65536B=12.90 | 262144B=21.21 | 1048576B=53.60 | 4194304B=183.01 |
+| ss_put_lat shmem_put_latency Warp | 8B=11.47 | 1024B=11.40 | 65536B=14.28 | 262144B=23.04 | 1048576B=56.24 | 4194304B=184.76 |
+| ss_put_lat shmem_put_latency Block | 8B=11.40 | 1024B=11.30 | 65536B=14.54 | 262144B=23.38 | 1048576B=55.20 | 4194304B=185.73 |
+| ss_sig_pingpong shmem_put_ping_lat None | 8B=27.88 | 1024B=25.16 | 65536B=31.97 | 262144B=48.62 | 1048576B=111.89 | 4194304B=373.02 |
+
+### alltoall (size per PE-pair B: latency us / algbw GB/s / busbw GB/s)
+| ss_alltoall8 | 1024B=36us/0.0/0.0 | 4096B=33us/0.1/0.1 | 16384B=29us/0.6/0.5 | 65536B=31us/2.1/1.9 | 262144B=39us/6.7/5.9 | 1048576B=67us/15.6/13.7 | 4194304B=170us/24.7/21.6 | 16777216B=590us/28.4/24.9 | 67108864B=2365us/28.4/24.8 |
+######## JOB 62572023 summarize.py
+| case | timed ms | kernel span ms | outside kernel | dispatch | wait_arrival | gemm0 | gemm1 | combine | wait_dep | sched_overhead | exit_idle | named |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| EPI47F_g16_S4096_E32 | 4.716 | 5.410 | -0.694 | 0.055 (1%) | 1.095 (20%) | 0.634 (12%) | 0.341 (6%) | 0.258 (5%) | 2.925 (54%) | 0.059 (1%) | 0.042 (1%) | 99% |
+| PAPER_g16_S4096_E32 | 4.865 | 5.001 | -0.136 | 0.055 (1%) | 1.161 (23%) | 0.833 (17%) | 0.373 (7%) | 0.264 (5%) | 2.223 (44%) | 0.049 (1%) | 0.042 (1%) | 99% |
+
+| case | dispatch | arrival | gemm0 | gemm1 | combine | drain | rank end spread ms |
+|---|---|---|---|---|---|---|---|
+| EPI47F_g16_S4096_E32 | 0.133 | 2.078 | 0.090 | 0.084 | 3.022 | 0.003 | 0.850 |
+| PAPER_g16_S4096_E32 | 0.132 | 2.321 | 0.210 | 0.081 | 2.254 | 0.003 | 1.402 |
+
+| case | GEMM0 tiles x mean us | GEMM1 tiles x mean us | combine tiles x mean us |
+|---|---|---|---|
+| EPI47F_g16_S4096_E32 | 2048 x 67 | 1024 x 72 | 1024 x 54 |
+| PAPER_g16_S4096_E32 | 1024 x 175 | 1024 x 78 | 1024 x 56 |
+
+| case | last dispatch issue | last local arrival | remote arrival p50 | last remote arrival | first combine put | last combine put | last local GEMM1 flag | remote GEMM1 flag p50 | last remote GEMM1 flag | dispatch lat p50/max us |
+|---|---|---|---|---|---|---|---|---|---|---|
+| EPI47F_g16_S4096_E32 | 0.131 | 0.155 | 1.395 | 2.211 | 0.665 | 2.382 | 0.531 | 3.609 | 5.344 | 1071.8/2784.9 |
+| PAPER_g16_S4096_E32 | 0.128 | 0.146 | 1.592 | 2.452 | 0.851 | 2.740 | 0.697 | 3.889 | 4.939 | 1174.7/2886.1 |
+######## JOB 62572023 comm_table.py
+### put_bw GB/s (unidirectional unless noted)
+| run | 4K | 16K | 64K | 256K | 512K | 1M | 4M | 16M | 64M | peak |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ss_put_bw_c1 (shmem_put_bw_uni) | 0.82 | 3.19 | 12.37 | 20.71 | 22.54 | 23.06 | 24.04 | 24.17 | 24.08 | 24.17 |
+| ss_put_bw_c108 (shmem_put_bw_uni) | 0.02 | 0.09 | 1.31 | 5.16 | 9.82 | 19.81 | 23.32 | 23.91 | 23.82 | 23.91 |
+| ss_put_bw_c32 (shmem_put_bw_uni) | 0.08 | 1.00 | 4.21 | 16.38 | 21.12 | 23.03 | 24.00 | 24.21 | 24.09 | 24.21 |
+| ss_put_bw_c32_bidir (shmem_put_bw_bidi) | 0.14 | 2.00 | 7.92 | 31.97 | 37.42 | 39.70 | 38.90 | 36.89 | 36.31 | 39.70 |
+| ss_put_bw_c32_gdrcopy (shmem_put_bw_uni) | 0.08 | 1.02 | 4.09 | 15.40 | 21.30 | 23.23 | 23.86 | 23.93 | 23.98 | 24.04 |
+| ss_put_bw_c32_hostreg (shmem_put_bw_uni) | 0.07 | 1.02 | 4.16 | 16.36 | 21.89 | 23.25 | 23.09 | 23.99 | 24.00 | 24.07 |
+| ss_put_bw_c32_rdzv64k (shmem_put_bw_uni) | 0.07 | 0.95 | 3.86 | 16.53 | 21.97 | 22.48 | 23.99 | 24.10 | 23.78 | 24.13 |
+| ss_put_bw_c8 (shmem_put_bw_uni) | 0.72 | 2.82 | 11.41 | 20.62 | 22.35 | 23.00 | 23.82 | 22.03 | 23.85 | 24.04 |
+
+### latency us (one-sided put thread scope, put+signal ping-pong round trip)
+| ss_put_lat shmem_put_latency Thread | 8B=10.44 | 1024B=9.97 | 65536B=12.64 | 262144B=21.72 | 1048576B=53.32 | 4194304B=184.64 |
+| ss_put_lat shmem_put_latency Warp | 8B=11.76 | 1024B=11.20 | 65536B=14.80 | 262144B=22.62 | 1048576B=54.90 | 4194304B=186.03 |
+| ss_put_lat shmem_put_latency Block | 8B=11.66 | 1024B=11.40 | 65536B=14.92 | 262144B=23.10 | 1048576B=55.52 | 4194304B=186.15 |
+| ss_sig_pingpong shmem_put_ping_lat None | 8B=26.57 | 1024B=24.96 | 65536B=30.70 | 262144B=47.69 | 1048576B=113.27 | 4194304B=372.91 |
+
+### alltoall (size per PE-pair B: latency us / algbw GB/s / busbw GB/s)
+| ss_alltoall16 | 1024B=59us/0.0/0.0 | 4096B=42us/0.1/0.1 | 16384B=41us/0.4/0.4 | 65536B=42us/1.5/1.5 | 262144B=49us/5.4/5.1 | 1048576B=90us/11.7/11.0 | 4194304B=255us/16.5/15.4 | 16777216B=1178us/14.2/13.4 | 67108864B=4519us/14.8/13.9 |
+######## ncu_summary.py (job 62572652)
+| report | dur ms (ncu clocks) | DRAM read GB | DRAM write MB | L2 hit % | tensor pipe active % | hmma inst % peak | achieved warps/SM | regs |
+|---|---|---|---|---|---|---|---|---|
+| epi47f_g1_S4096_E128 | 4.108 | 4.338 | 131 | 68.1 | 41.5 | 10.4 | 8.11 | 255 |
+| epi47f_g1_S4096_E32 | 1.875 | 1.185 | 94 | 78.5 | 45.5 | 11.4 | 7.95 | 255 |
+| epi47f_g4_E128_mem_r0 | 59.505 | 3.688 | 196 | 82.6 | nan | nan | nan | 255 |
+| epi47f_g4_E128_mem_r1 | 15.696 | 4.234 | 191 | 76.7 | nan | nan | nan | 255 |
+| epi47f_g4_E128_mem_r2 | 15.339 | 4.183 | 185 | 75.3 | nan | nan | nan | 255 |
+| epi47f_g4_E128_mem_r3 | 3.952 | 4.327 | 155 | 68.9 | nan | nan | nan | 255 |
+| epi47f_g4_E128_sm_r0 | 65.981 | nan | nan | nan | 2.0 | nan | nan | 255 |
+| epi47f_g4_E128_sm_r1 | 4.009 | nan | nan | nan | 33.0 | nan | nan | 255 |
+| epi47f_g4_E128_sm_r2 | 66.561 | nan | nan | nan | 2.0 | nan | nan | 255 |
+| epi47f_g4_E128_sm_r3 | 63.945 | nan | nan | nan | 2.1 | nan | nan | 255 |
+| epi47f_g4_E32_mem_r0 | 68.141 | 1.042 | 127 | 114.8 | nan | nan | nan | 255 |
+| epi47f_g4_E32_mem_r1 | 1.666 | 1.233 | 121 | 79.5 | nan | nan | nan | 255 |
+| epi47f_g4_E32_mem_r2 | 108.061 | 1.063 | 131 | 140.8 | nan | nan | nan | 255 |
+| epi47f_g4_E32_mem_r3 | 9.750 | 1.147 | 110 | 82.6 | nan | nan | nan | 255 |
+| epi47f_g4_E32_sm_r0 | 1.584 | nan | nan | nan | 41.8 | nan | nan | 255 |
+| epi47f_g4_E32_sm_r1 | 33.834 | nan | nan | nan | 2.0 | nan | nan | 255 |
+| epi47f_g4_E32_sm_r2 | 73.012 | nan | nan | nan | 0.9 | nan | nan | 255 |
+| epi47f_g4_E32_sm_r3 | 117.663 | nan | nan | nan | 0.6 | nan | nan | 255 |
+
+### SASS stall sampling epi47f_g1_S4096_E128.sass.csv
+samples=235858; stall reasons (% of samples): long_sb=39.7, wait=25.6, short_sb=9.1, barrier=8.1, selected=6.6, math=5.2, mio=1.7, branch_resolving=1.4
+| address | % samples | top stall | SASS |
+|---|---|---|---|
+| 0x1547df2a0920 | 9.9 | long_sb=99%, wait=0% | `      USHF.L.U32 UR4, UR8, 0xc, URZ` |
+| 0x1547df29c510 | 7.9 | long_sb=100%, wait=0% | `      BAR.SYNC.DEFER_BLOCKING 0x0` |
+| 0x1547df2969d0 | 4.7 | barrier=100%, branch_resolving=0% | `      LDS R0, [0xe54]` |
+| 0x1547df29f490 | 4.4 | long_sb=99%, wait=1% | `      HFMA2.BF16_V2 R7, R3, 1, 1, R6` |
+| 0x1547df29f4c0 | 3.3 | long_sb=100%, selected=0% | `      ISETP.NE.AND P0, PT, R6, R7, PT` |
+| 0x1547df2a1960 | 1.1 | long_sb=97%, selected=1% | `      IADD3 R4, P0, R4, R209, RZ` |
+| 0x1547df2a1160 | 1.1 | short_sb=57%, math=35% | `      HMMA.16816.F32.BF16 R136, R124, R8, R136` |
+| 0x1547df2a0a10 | 1.1 | short_sb=91%, math=7% | `      HMMA.16816.F32.BF16 R72, R4, R128, R72` |
+| 0x1547df2a1530 | 1.0 | barrier=94%, wait=5% | `@P0   BRA 0x1547df2a1990` |
+| 0x1547df2a0e90 | 1.0 | math=61%, short_sb=25% | `      HMMA.16816.F32.BF16 R68, R132, R124, R68` |
+| 0x1547df2ac180 | 1.0 | barrier=100%, wait=0% | `      LDS R0, [0xe50]` |
+| 0x1547df2a1000 | 0.9 | math=54%, short_sb=34% | `      HMMA.16816.F32.BF16 R136, R116, R120, R136` |
+by opcode (% samples): HMMA=34.2, IADD3=11.0, USHF=10.2, BAR=8.5, LDS=5.8, ISETP=4.8, HFMA2=4.4, BRA=2.8, LDSM=2.8, IMAD=2.3
+
+### SASS stall sampling epi47f_g1_S4096_E32.sass.csv
+samples=104120; stall reasons (% of samples): long_sb=33.8, wait=29.5, short_sb=9.6, selected=7.8, barrier=7.0, math=6.0, branch_resolving=1.9, not_selected=1.2
+| address | % samples | top stall | SASS |
+|---|---|---|---|
+| 0x151cbd29f680 | 7.5 | long_sb=99%, wait=1% | `      HFMA2.BF16_V2 R7, R9, 1, 1, R6` |
+| 0x151cbd29c510 | 6.7 | long_sb=99%, wait=0% | `      BAR.SYNC.DEFER_BLOCKING 0x0` |
+| 0x151cbd29f6b0 | 5.7 | long_sb=99%, selected=0% | `      ISETP.NE.AND P0, PT, R6, R7, PT` |
+| 0x151cbd2969d0 | 3.6 | barrier=100%, wait=0% | `      LDS R0, [0xe54]` |
+| 0x151cbd29f490 | 2.0 | long_sb=99%, wait=1% | `      HFMA2.BF16_V2 R7, R3, 1, 1, R6` |
+| 0x151cbd29f4c0 | 1.5 | long_sb=100%, wait=0% | `      ISETP.NE.AND P0, PT, R6, R7, PT` |
+| 0x151cbd2a1530 | 1.3 | barrier=94%, wait=5% | `@P0   BRA 0x151cbd2a1990` |
+| 0x151cbd2a1160 | 1.2 | short_sb=56%, math=35% | `      HMMA.16816.F32.BF16 R136, R124, R8, R136` |
+| 0x151cbd2a0a10 | 1.1 | short_sb=83%, math=13% | `      HMMA.16816.F32.BF16 R72, R4, R128, R72` |
+| 0x151cbd2a12d0 | 1.0 | math=70%, short_sb=19% | `      HMMA.16816.F32.BF16 R136, R124, R116, R136` |
+| 0x151cbd2a0e90 | 0.9 | math=67%, short_sb=16% | `      HMMA.16816.F32.BF16 R68, R132, R124, R68` |
+| 0x151cbd2a0be0 | 0.9 | math=66%, short_sb=20% | `      HMMA.16816.F32.BF16 R40, R180, R116, R40` |
+by opcode (% samples): HMMA=37.4, HFMA2=9.6, ISETP=8.5, IADD3=7.9, BAR=7.0, LDS=4.4, BRA=3.3, IMAD=3.1, LDSM=2.4, LDGSTS=2.2
+######## 62572022.EPI47F_g8_S16384_E32_I2048.txt
+== EPI47F_g8_S16384_E32_I2048 world=8
+ r0 span=13.212 iter=13.267 timed=12.392 named=98.2% cp={'dispatch': 0.4276, 'arrival': 7.326, 'gemm0': 0.1671, 'gemm1': 0.1443, 'combine': 5.1441, 'drain': 0.0027}
+    arrivals {'disp_local_p50': 0.4341, 'disp_local_last': 0.4672, 'disp_remote_p50': 5.4953, 'disp_remote_last': 7.7536, 'comb_local_p50': 3.1533, 'comb_local_last': 5.0189, 'comb_remote_p50': 8.6299, 'comb_remote_last': 13.1452, 'cput_first': 4.0626, 'cput_p50': 5.926, 'cput_last': 8.0626, 'dissue_last': 0.4246}
+ r1 span=13.224 iter=13.278 timed=11.896 named=98.0% cp={'dispatch': 0.4366, 'arrival': 6.6614, 'gemm0': 0.1512, 'gemm1': 0.1048, 'combine': 5.8676, 'drain': 0.0023}
+    arrivals {'disp_local_p50': 0.4448, 'disp_local_last': 0.4602, 'disp_remote_p50': 3.5491, 'disp_remote_last': 7.098, 'comb_local_p50': 3.3581, 'comb_local_last': 5.0394, 'comb_remote_p50': 10.4922, 'comb_remote_last': 13.1671, 'cput_first': 2.8712, 'cput_p50': 4.6938, 'cput_last': 7.3511, 'dissue_last': 0.4345}
+ r2 span=13.596 iter=13.651 timed=12.058 named=98.0% cp={'dispatch': 0.4369, 'arrival': 5.6337, 'gemm0': 0.1541, 'gemm1': 0.1101, 'combine': 7.2588, 'drain': 0.0026}
+    arrivals {'disp_local_p50': 0.4352, 'disp_local_last': 0.4539, 'disp_remote_p50': 3.1304, 'disp_remote_last': 6.0706, 'comb_local_p50': 3.7101, 'comb_local_last': 5.6171, 'comb_remote_p50': 10.5811, 'comb_remote_last': 13.526, 'cput_first': 2.7464, 'cput_p50': 4.9423, 'cput_last': 6.3319, 'dissue_last': 0.4327}
+ r3 span=13.480 iter=13.534 timed=12.023 named=98.1% cp={'dispatch': 0.4487, 'arrival': 3.9736, 'gemm0': 0.6415, 'gemm1': 0.5811, 'combine': 7.8317, 'drain': 0.003}
+    arrivals {'disp_local_p50': 0.4327, 'disp_local_last': 0.4545, 'disp_remote_p50': 2.9865, 'disp_remote_last': 4.4223, 'comb_local_p50': 3.886, 'comb_local_last': 5.6177, 'comb_remote_p50': 10.238, 'comb_remote_last': 13.4101, 'cput_first': 3.0531, 'cput_p50': 5.0169, 'cput_last': 5.6422, 'dissue_last': 0.4432}
+ r4 span=12.620 iter=12.675 timed=12.668 named=97.9% cp={'dispatch': 0.4447, 'arrival': 4.4074, 'gemm0': 0.4718, 'gemm1': 0.4538, 'combine': 6.8401, 'drain': 0.0022}
+    arrivals {'disp_local_p50': 0.4346, 'disp_local_last': 0.4524, 'disp_remote_p50': 3.4156, 'disp_remote_last': 4.8521, 'comb_local_p50': 3.3743, 'comb_local_last': 5.3969, 'comb_remote_p50': 8.6767, 'comb_remote_last': 12.5521, 'cput_first': 2.8396, 'cput_p50': 4.8872, 'cput_last': 5.7752, 'dissue_last': 0.4378}
+ r5 span=12.689 iter=12.743 timed=12.930 named=98.0% cp={'dispatch': 0.438, 'arrival': 4.2235, 'gemm0': 0.3921, 'gemm1': 0.6973, 'combine': 6.9357, 'drain': 0.0022}
+    arrivals {'disp_local_p50': 0.4212, 'disp_local_last': 0.4597, 'disp_remote_p50': 3.1617, 'disp_remote_last': 4.6615, 'comb_local_p50': 3.2977, 'comb_local_last': 5.3926, 'comb_remote_p50': 10.4287, 'comb_remote_last': 12.6168, 'cput_first': 2.8866, 'cput_p50': 5.2325, 'cput_last': 5.7484, 'dissue_last': 0.4341}
+ r6 span=12.768 iter=12.823 timed=12.705 named=98.1% cp={'dispatch': 0.4466, 'arrival': 5.5971, 'gemm0': 0.161, 'gemm1': 0.1003, 'combine': 6.4598, 'drain': 0.0034}
+    arrivals {'disp_local_p50': 0.4331, 'disp_local_last': 0.4644, 'disp_remote_p50': 4.0005, 'disp_remote_last': 6.0437, 'comb_local_p50': 3.358, 'comb_local_last': 5.6917, 'comb_remote_p50': 10.1324, 'comb_remote_last': 12.696, 'cput_first': 2.8312, 'cput_p50': 4.5693, 'cput_last': 6.3021, 'dissue_last': 0.4421}
+ r7 span=13.026 iter=13.081 timed=12.769 named=98.2% cp={'dispatch': 0.4178, 'arrival': 6.6909, 'gemm0': 0.3579, 'gemm1': 0.204, 'combine': 5.3528, 'drain': 0.0028}
+    arrivals {'disp_local_p50': 0.4579, 'disp_local_last': 0.4753, 'disp_remote_p50': 6.1293, 'disp_remote_last': 7.1087, 'comb_local_p50': 3.8899, 'comb_local_last': 5.727, 'comb_remote_p50': 10.7701, 'comb_remote_last': 12.9547, 'cput_first': 4.7911, 'cput_p50': 6.8071, 'cput_last': 7.6681, 'dissue_last': 0.4154}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.224(2%) wait_arrival=1.116(9%) gemm0=2.771(21%) gemm1=1.506(12%) combine=1.143(9%) wait_dep=6.020(46%) wait_tail=0.000(0%) sched_overhead=0.254(2%) exit_idle=0.043(0%)
+ global us: {'last_gemm0_end': 7928.2, 'last_gemm1_end': 8072.5, 'last_combine_end': 13600.1, 'combine_tail': 5527.5, 'combine_busy_per_cta': 1143.3}
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.59,ge0.00,ge0.00,co0.00,wa0.40; 0.25: di0.30,ge0.44,ge0.00,co0.00,wa0.24; 0.50: di0.00,ge0.93,ge0.00,co0.00,wa0.02; 0.75: di0.00,ge0.88,ge0.02,co0.00,wa0.04; 1.00: di0.00,ge0.88,ge0.00,co0.02,wa0.04; 1.25: di0.00,ge0.91,ge0.00,co0.00,wa0.03; 1.50: di0.00,ge0.90,ge0.00,co0.00,wa0.03; 1.75: di0.00,ge0.85,ge0.06,co0.00,wa0.04; 2.00: di0.00,ge0.65,ge0.21,co0.06,wa0.03; 2.25: di0.00,ge0.51,ge0.26,co0.16,wa0.02; 2.50: di0.00,ge0.39,ge0.27,co0.28,wa0.03; 2.75: di0.00,ge0.13,ge0.56,co0.22,wa0.06; 3.00: di0.00,ge0.15,ge0.36,co0.30,wa0.16; 3.25: di0.00,ge0.24,ge0.34,co0.16,wa0.23; 3.50: di0.00,ge0.26,ge0.32,co0.15,wa0.24; 3.75: di0.00,ge0.34,ge0.29,co0.16,wa0.18; 4.00: di0.00,ge0.35,ge0.32,co0.18,wa0.12; 4.25: di0.00,ge0.30,ge0.33,co0.18,wa0.15; 4.50: di0.00,ge0.28,ge0.38,co0.16,wa0.16; 4.75: di0.00,ge0.28,ge0.42,co0.17,wa0.09; 5.00: di0.00,ge0.23,ge0.48,co0.15,wa0.12; 5.25: di0.00,ge0.16,ge0.55,co0.13,wa0.14; 5.50: di0.00,ge0.10,ge0.32,co0.09,wa0.47; 5.75: di0.00,ge0.00,ge0.05,co0.00,wa0.94; 6.00: di0.00,ge0.22,ge0.01,co0.01,wa0.75; 6.25: di0.00,ge0.20,ge0.08,co0.02,wa0.69; 6.50: di0.00,ge0.04,ge0.08,co0.02,wa0.85; 6.75: di0.00,ge0.09,ge0.07,co0.02,wa0.82; 7.00: di0.00,ge0.23,ge0.02,co0.04,wa0.69; 7.25: di0.00,ge0.09,ge0.13,co0.08,wa0.69; 7.50: di0.00,ge0.02,ge0.08,co0.07,wa0.83; 7.75: di0.00,ge0.04,ge0.01,co0.08,wa0.86; 8.00: di0.00,ge0.00,ge0.01,co0.08,wa0.91; 8.25: di0.00,ge0.00,ge0.00,co0.07,wa0.93; 8.50: di0.00,ge0.00,ge0.00,co0.08,wa0.91; 8.75: di0.00,ge0.00,ge0.00,co0.07,wa0.92; 9.00: di0.00,ge0.00,
+ dispatch latency: {'n': 224, 'p50_us': 943.5, 'p90_us': 5085.4, 'max_us': 7345.4} start skew us: {0: 7.5, 1: 6.7, 2: 6.5, 3: 5.8, 4: 1.0, 5: 0.0, 6: 0.6, 7: 1.0}
+######## 62572022.EPI47F_g8_S4096_E32_I2048.txt
+== EPI47F_g8_S4096_E32_I2048 world=8
+ r0 span=3.136 iter=3.214 timed=2.989 named=98.1% cp={'dispatch': 0.102, 'arrival': 1.5552, 'gemm0': 0.2486, 'gemm1': 0.135, 'combine': 1.0925, 'drain': 0.003}
+    arrivals {'disp_local_p50': 0.0868, 'disp_local_last': 0.1164, 'disp_remote_p50': 1.3363, 'disp_remote_last': 1.6572, 'comb_local_p50': 0.6926, 'comb_local_last': 0.9262, 'comb_remote_p50': 2.6974, 'comb_remote_last': 3.0594, 'cput_first': 1.6651, 'cput_p50': 1.7664, 'cput_last': 2.038, 'dissue_last': 0.0975}
+ r1 span=3.035 iter=3.053 timed=2.997 named=98.0% cp={'dispatch': 0.1822, 'arrival': 1.6797, 'gemm0': 0.0949, 'gemm1': 0.0774, 'combine': 0.9977, 'drain': 0.0028}
+    arrivals {'disp_local_p50': 0.185, 'disp_local_last': 0.2087, 'disp_remote_p50': 0.9496, 'disp_remote_last': 1.8619, 'comb_local_p50': 0.7207, 'comb_local_last': 1.0978, 'comb_remote_p50': 2.1914, 'comb_remote_last': 2.9676, 'cput_first': 0.7243, 'cput_p50': 1.2923, 'cput_last': 2.0311, 'dissue_last': 0.1788}
+ r2 span=3.273 iter=3.292 timed=3.014 named=98.1% cp={'dispatch': 0.179, 'arrival': 1.1404, 'gemm0': 0.1879, 'gemm1': 0.0832, 'combine': 1.6804, 'drain': 0.0025}
+    arrivals {'disp_local_p50': 0.1863, 'disp_local_last': 0.2188, 'disp_remote_p50': 0.9351, 'disp_remote_last': 1.3194, 'comb_local_p50': 0.7087, 'comb_local_last': 0.9295, 'comb_remote_p50': 2.5918, 'comb_remote_last': 3.209, 'cput_first': 0.8625, 'cput_p50': 1.4372, 'cput_last': 1.5881, 'dissue_last': 0.1762}
+ r3 span=3.188 iter=3.207 timed=2.985 named=98.0% cp={'dispatch': 0.1816, 'arrival': 1.1398, 'gemm0': 0.1746, 'gemm1': 0.0793, 'combine': 1.61, 'drain': 0.003}
+    arrivals {'disp_local_p50': 0.1818, 'disp_local_last': 0.1993, 'disp_remote_p50': 0.8963, 'disp_remote_last': 1.3214, 'comb_local_p50': 0.723, 'comb_local_last': 1.1808, 'comb_remote_p50': 2.7345, 'comb_remote_last': 3.1166, 'cput_first': 1.2173, 'cput_p50': 1.4101, 'cput_last': 1.5724, 'dissue_last': 0.1787}
+ r4 span=2.762 iter=2.781 timed=2.971 named=97.7% cp={'dispatch': 0.1882, 'arrival': 0.9074, 'gemm0': 0.2807, 'gemm1': 0.1533, 'combine': 1.2288, 'drain': 0.0033}
+    arrivals {'disp_local_p50': 0.1925, 'disp_local_last': 0.204, 'disp_remote_p50': 0.8532, 'disp_remote_last': 1.0956, 'comb_local_p50': 0.7307, 'comb_local_last': 1.1642, 'comb_remote_p50': 1.9354, 'comb_remote_last': 2.6966, 'cput_first': 0.8717, 'cput_p50': 1.4457, 'cput_last': 1.527, 'dissue_last': 0.1859}
+ r5 span=2.878 iter=2.897 timed=2.991 named=97.8% cp={'dispatch': 0.1846, 'arrival': 0.8566, 'gemm0': 0.3293, 'gemm1': 0.1536, 'combine': 1.352, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.1968, 'disp_local_last': 0.2051, 'disp_remote_p50': 0.7379, 'disp_remote_last': 1.0412, 'comb_local_p50': 0.7456, 'comb_local_last': 1.0821, 'comb_remote_p50': 2.3205, 'comb_remote_last': 2.8107, 'cput_first': 0.7157, 'cput_p50': 1.4572, 'cput_last': 1.5219, 'dissue_last': 0.182}
+ r6 span=3.052 iter=3.071 timed=3.022 named=98.0% cp={'dispatch': 0.1891, 'arrival': 1.2714, 'gemm0': 0.1027, 'gemm1': 0.0729, 'combine': 1.4133, 'drain': 0.0028}
+    arrivals {'disp_local_p50': 0.1821, 'disp_local_last': 0.194, 'disp_remote_p50': 0.7304, 'disp_remote_last': 1.4605, 'comb_local_p50': 0.7981, 'comb_local_last': 1.2375, 'comb_remote_p50': 2.4311, 'comb_remote_last': 2.986, 'cput_first': 0.7588, 'cput_p50': 1.3384, 'cput_last': 1.6334, 'dissue_last': 0.1853}
+ r7 span=3.142 iter=3.161 timed=3.037 named=98.1% cp={'dispatch': 0.1856, 'arrival': 1.6292, 'gemm0': 0.0761, 'gemm1': 0.0786, 'combine': 1.1696, 'drain': 0.0027}
+    arrivals {'disp_local_p50': 0.1924, 'disp_local_last': 0.2015, 'disp_remote_p50': 1.391, 'disp_remote_last': 1.8148, 'comb_local_p50': 0.8166, 'comb_local_last': 1.3474, 'comb_remote_p50': 2.3794, 'comb_remote_last': 3.0742, 'cput_first': 1.1332, 'cput_p50': 1.6005, 'cput_last': 1.9667, 'dissue_last': 0.1835}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.070(2%) wait_arrival=0.285(9%) gemm0=0.672(22%) gemm1=0.381(12%) combine=0.287(9%) wait_dep=1.261(41%) wait_tail=0.000(0%) sched_overhead=0.062(2%) exit_idle=0.041(1%)
+ global us: {'last_gemm0_end': 2012.9, 'last_gemm1_end': 2147.9, 'last_combine_end': 3278.5, 'combine_tail': 1130.6, 'combine_busy_per_cta': 286.9}
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.28,ge0.48,ge0.00,co0.00,wa0.21; 0.25: di0.00,ge0.86,ge0.07,co0.00,wa0.03; 0.50: di0.00,ge0.26,ge0.48,co0.16,wa0.06; 0.75: di0.00,ge0.29,ge0.24,co0.26,wa0.18; 1.00: di0.00,ge0.35,ge0.21,co0.19,wa0.22; 1.25: di0.00,ge0.27,ge0.35,co0.05,wa0.31; 1.50: di0.00,ge0.10,ge0.11,co0.04,wa0.73; 1.75: di0.00,ge0.08,ge0.06,co0.07,wa0.79; 2.00: di0.00,ge0.00,ge0.00,co0.09,wa0.90; 2.25: di0.00,ge0.00,ge0.00,co0.08,wa0.91; 2.50: di0.00,ge0.00,ge0.00,co0.09,wa0.89; 2.75: di0.00,ge0.00,ge0.00,co0.09,wa0.70
+ dispatch latency: {'n': 224, 'p50_us': 373.9, 'p90_us': 1258.7, 'max_us': 1691.7} start skew us: {0: 107.1, 1: 8.0, 2: 7.6, 3: 11.8, 4: 0.0, 5: 0.0, 6: 1.1, 7: 2.6}
+######## 62572023.EPI47F_g16_S4096_E32_I2048.txt
+== EPI47F_g16_S4096_E32_I2048 world=16
+ r0 span=5.515 iter=5.533 timed=4.887 named=98.9% cp={'dispatch': 0.1333, 'arrival': 2.5507, 'gemm0': 0.1559, 'gemm1': 0.0957, 'combine': 2.5761, 'drain': 0.003}
+    arrivals {'disp_local_p50': 0.1395, 'disp_local_last': 0.1433, 'disp_remote_p50': 1.718, 'disp_remote_last': 2.684, 'comb_local_p50': 0.3855, 'comb_local_last': 0.4916, 'comb_remote_p50': 4.0269, 'comb_remote_last': 5.4509, 'cput_first': 0.6313, 'cput_p50': 1.9041, 'cput_last': 2.9331, 'dissue_last': 0.1312}
+ r1 span=5.544 iter=5.561 timed=4.823 named=98.9% cp={'dispatch': 0.1354, 'arrival': 2.652, 'gemm0': 0.0717, 'gemm1': 0.0838, 'combine': 2.5977, 'drain': 0.003}
+    arrivals {'disp_local_p50': 0.1319, 'disp_local_last': 0.1628, 'disp_remote_p50': 1.8959, 'disp_remote_last': 2.7874, 'comb_local_p50': 0.4453, 'comb_local_last': 0.5052, 'comb_remote_p50': 3.8638, 'comb_remote_last': 5.4802, 'cput_first': 1.2556, 'cput_p50': 2.1332, 'cput_last': 2.9396, 'dissue_last': 0.1312}
+ r2 span=5.131 iter=5.150 timed=4.725 named=98.8% cp={'dispatch': 0.1337, 'arrival': 2.7051, 'gemm0': 0.0768, 'gemm1': 0.0839, 'combine': 2.1282, 'drain': 0.0034}
+    arrivals {'disp_local_p50': 0.1221, 'disp_local_last': 0.143, 'disp_remote_p50': 1.6036, 'disp_remote_last': 2.8388, 'comb_local_p50': 0.4584, 'comb_local_last': 0.5548, 'comb_remote_p50': 3.6626, 'comb_remote_last': 5.0673, 'cput_first': 0.5422, 'cput_p50': 1.7672, 'cput_last': 2.9966, 'dissue_last': 0.131}
+ r3 span=5.758 iter=5.776 timed=4.586 named=99.0% cp={'dispatch': 0.1289, 'arrival': 1.491, 'gemm0': 0.0728, 'gemm1': 0.0885, 'combine': 3.974, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.1263, 'disp_local_last': 0.1483, 'disp_remote_p50': 0.974, 'disp_remote_last': 1.6199, 'comb_local_p50': 0.4374, 'comb_local_last': 0.5736, 'comb_remote_p50': 3.6916, 'comb_remote_last': 5.6928, 'cput_first': 0.5565, 'cput_p50': 1.1975, 'cput_last': 1.7788, 'dissue_last': 0.1266}
+ r4 span=4.986 iter=5.005 timed=4.598 named=98.8% cp={'dispatch': 0.1377, 'arrival': 1.587, 'gemm0': 0.0748, 'gemm1': 0.0824, 'combine': 3.1008, 'drain': 0.0029}
+    arrivals {'disp_local_p50': 0.112, 'disp_local_last': 0.1255, 'disp_remote_p50': 1.2565, 'disp_remote_last': 1.7247, 'comb_local_p50': 0.4612, 'comb_local_last': 0.5383, 'comb_remote_p50': 3.1768, 'comb_remote_last': 4.9203, 'cput_first': 0.6555, 'cput_p50': 1.4808, 'cput_last': 1.8793, 'dissue_last': 0.1356}
+ r5 span=5.644 iter=5.662 timed=4.731 named=99.0% cp={'dispatch': 0.1197, 'arrival': 1.584, 'gemm0': 0.0873, 'gemm1': 0.0921, 'combine': 3.7575, 'drain': 0.003}
+    arrivals {'disp_local_p50': 0.1138, 'disp_local_last': 0.1638, 'disp_remote_p50': 0.9314, 'disp_remote_last': 1.7037, 'comb_local_p50': 0.4168, 'comb_local_last': 0.5355, 'comb_remote_p50': 3.5479, 'comb_remote_last': 5.5795, 'cput_first': 0.5427, 'cput_p50': 1.139, 'cput_last': 1.88, 'dissue_last': 0.1168}
+ r6 span=5.571 iter=5.589 timed=5.057 named=99.0% cp={'dispatch': 0.1128, 'arrival': 1.8403, 'gemm0': 0.0799, 'gemm1': 0.0799, 'combine': 3.4553, 'drain': 0.0028}
+    arrivals {'disp_local_p50': 0.1298, 'disp_local_last': 0.1582, 'disp_remote_p50': 1.315, 'disp_remote_last': 1.9531, 'comb_local_p50': 0.3825, 'comb_local_last': 0.4932, 'comb_remote_p50': 3.0802, 'comb_remote_last': 5.5076, 'cput_first': 0.5612, 'cput_p50': 1.5087, 'cput_last': 2.1096, 'dissue_last': 0.1101}
+ r7 span=5.486 iter=5.504 timed=4.893 named=98.9% cp={'dispatch': 0.1113, 'arrival': 1.839, 'gemm0': 0.0944, 'gemm1': 0.0815, 'combine': 3.3572, 'drain': 0.003}
+    arrivals {'disp_local_p50': 0.1193, 'disp_local_last': 0.1392, 'disp_remote_p50': 1.297, 'disp_remote_last': 1.9503, 'comb_local_p50': 0.4187, 'comb_local_last': 0.5124, 'comb_remote_p50': 2.9987, 'comb_remote_last': 5.4153, 'cput_first': 0.5656, 'cput_p50': 1.5484, 'cput_last': 2.122, 'dissue_last': 0.1088}
+ r8 span=4.984 iter=5.002 timed=4.601 named=98.8% cp={'dispatch': 0.1602, 'arrival': 1.8741, 'gemm0': 0.101, 'gemm1': 0.086, 'combine': 2.7593, 'drain': 0.003}
+    arrivals {'disp_local_p50': 0.135, 'disp_local_last': 0.162, 'disp_remote_p50': 1.3265, 'disp_remote_last': 2.0343, 'comb_local_p50': 0.4514, 'comb_local_last': 0.532, 'comb_remote_p50': 3.4401, 'comb_remote_last': 4.9134, 'cput_first': 0.726, 'cput_p50': 1.5777, 'cput_last': 2.2155, 'dissue_last': 0.158}
+ r9 span=5.635 iter=5.654 timed=4.747 named=98.9% cp={'dispatch': 0.1428, 'arrival': 1.7537, 'gemm0': 0.0868, 'gemm1': 0.0721, 'combine': 3.5766, 'drain': 0.0026}
+    arrivals {'disp_local_p50': 0.1205, 'disp_local_last': 0.1789, 'disp_remote_p50': 1.3268, 'disp_remote_last': 1.8965, 'comb_local_p50': 0.4176, 'comb_local_last': 0.4916, 'comb_remote_p50': 4.6396, 'comb_remote_last': 5.5701, 'cput_first': 0.6245, 'cput_p50': 1.6921, 'cput_last': 2.0529, 'dissue_last': 0.1403}
+ r10 span=5.303 iter=5.321 timed=4.751 named=98.8% cp={'dispatch': 0.1467, 'arrival': 1.6952, 'gemm0': 0.0963, 'gemm1': 0.0817, 'combine': 3.2801, 'drain': 0.003}
+    arrivals {'disp_local_p50': 0.142, 'disp_local_last': 0.1667, 'disp_remote_p50': 1.3524, 'disp_remote_last': 1.8419, 'comb_local_p50': 0.4028, 'comb_local_last': 0.5328, 'comb_remote_p50': 3.0472, 'comb_remote_last': 5.2369, 'cput_first': 0.7775, 'cput_p50': 1.5874, 'cput_last': 2.017, 'dissue_last': 0.1441}
+ r11 span=5.037 iter=5.055 timed=4.547 named=98.8% cp={'dispatch': 0.1343, 'arrival': 1.6814, 'gemm0': 0.1037, 'gemm1': 0.0985, 'combine': 3.0163, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.1302, 'disp_local_last': 0.1663, 'disp_remote_p50': 1.2413, 'disp_remote_last': 1.8157, 'comb_local_p50': 0.4302, 'comb_local_last': 0.5436, 'comb_remote_p50': 3.1889, 'comb_remote_last': 4.9728, 'cput_first': 0.5255, 'cput_p50': 1.4234, 'cput_last': 2.0151, 'dissue_last': 0.1318}
+ r12 span=5.822 iter=5.841 timed=4.646 named=99.0% cp={'dispatch': 0.127, 'arrival': 2.2364, 'gemm0': 0.0964, 'gemm1': 0.0682, 'combine': 3.2911, 'drain': 0.0025}
+    arrivals {'disp_local_p50': 0.1285, 'disp_local_last': 0.1527, 'disp_remote_p50': 0.9412, 'disp_remote_last': 2.3634, 'comb_local_p50': 0.3834, 'comb_local_last': 0.4702, 'comb_remote_p50': 3.9368, 'comb_remote_last': 5.7538, 'cput_first': 0.6847, 'cput_p50': 1.1552, 'cput_last': 2.5257, 'dissue_last': 0.1216}
+ r13 span=5.039 iter=5.058 timed=4.535 named=98.8% cp={'dispatch': 0.1477, 'arrival': 2.5444, 'gemm0': 0.0742, 'gemm1': 0.0854, 'combine': 2.1854, 'drain': 0.0022}
+    arrivals {'disp_local_p50': 0.1281, 'disp_local_last': 0.1593, 'disp_remote_p50': 1.325, 'disp_remote_last': 2.6921, 'comb_local_p50': 0.457, 'comb_local_last': 0.5621, 'comb_remote_p50': 3.6294, 'comb_remote_last': 4.9748, 'cput_first': 0.6096, 'cput_p50': 1.4974, 'cput_last': 2.8491, 'dissue_last': 0.1454}
+ r14 span=5.702 iter=5.720 timed=4.713 named=99.0% cp={'dispatch': 0.1371, 'arrival': 2.6563, 'gemm0': 0.0748, 'gemm1': 0.0814, 'combine': 2.7503, 'drain': 0.0025}
+    arrivals {'disp_local_p50': 0.1325, 'disp_local_last': 0.166, 'disp_remote_p50': 1.9121, 'disp_remote_last': 2.7934, 'comb_local_p50': 0.4587, 'comb_local_last': 0.6861, 'comb_remote_p50': 4.1028, 'comb_remote_last': 5.6371, 'cput_first': 0.7013, 'cput_p50': 2.1235, 'cput_last': 2.9466, 'dissue_last': 0.1338}
+ r15 span=5.398 iter=5.415 timed=4.614 named=98.9% cp={'dispatch': 0.127, 'arrival': 2.5505, 'gemm0': 0.0923, 'gemm1': 0.0848, 'combine': 2.5408, 'drain': 0.0026}
+    arrivals {'disp_local_p50': 0.1341, 'disp_local_last': 0.1496, 'disp_remote_p50': 1.8991, 'disp_remote_last': 2.6775, 'comb_local_p50': 0.4486, 'comb_local_last': 0.4806, 'comb_remote_p50': 3.7132, 'comb_remote_last': 5.333, 'cput_first': 0.686, 'cput_p50': 2.0975, 'cput_last': 2.8516, 'dissue_last': 0.1227}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.055(1%) wait_arrival=1.095(20%) gemm0=0.634(12%) gemm1=0.341(6%) combine=0.258(5%) wait_dep=2.925(54%) wait_tail=0.000(0%) sched_overhead=0.059(1%) exit_idle=0.042(1%)
+ global us: {'last_gemm0_end': 2957.5, 'last_gemm1_end': 3041.3, 'last_combine_end': 5830.8, 'combine_tail': 2789.5, 'combine_busy_per_cta': 257.5}
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.22,ge0.50,ge0.00,co0.00,wa0.24; 0.25: di0.00,ge0.26,ge0.38,co0.17,wa0.16; 0.50: di0.00,ge0.20,ge0.11,co0.13,wa0.55; 0.75: di0.00,ge0.24,ge0.10,co0.00,wa0.64; 1.00: di0.00,ge0.19,ge0.12,co0.00,wa0.67; 1.25: di0.00,ge0.35,ge0.14,co0.00,wa0.49; 1.50: di0.00,ge0.29,ge0.18,co0.00,wa0.51; 1.75: di0.00,ge0.26,ge0.15,co0.01,wa0.57; 2.00: di0.00,ge0.11,ge0.09,co0.03,wa0.76; 2.25: di0.00,ge0.08,ge0.06,co0.05,wa0.81; 2.50: di0.00,ge0.04,ge0.01,co0.06,wa0.88; 2.75: di0.00,ge0.02,ge0.02,co0.07,wa0.88; 3.00: di0.00,ge0.00,ge0.00,co0.07,wa0.93; 3.25: di0.00,ge0.00,ge0.00,co0.05,wa0.95; 3.50: di0.00,ge0.00,ge0.00,co0.04,wa0.96; 3.75: di0.00,ge0.00,ge0.00,co0.08,wa0.92; 4.00: di0.00,ge0.00,ge0.00,co0.07,wa0.93; 4.25: di0.00,ge0.00,ge0.00,co0.04,wa0.96; 4.50: di0.00,ge0.00,ge0.00,co0.05,wa0.95; 4.75: di0.00,ge0.00,ge0.00,co0.04,wa0.93
+ dispatch latency: {'n': 480, 'p50_us': 1071.8, 'p90_us': 1867.2, 'max_us': 2784.9} start skew us: {0: 41.2, 1: 41.3, 2: 41.9, 3: 42.6, 4: 6.9, 5: 6.8, 6: 6.4, 7: 6.6, 8: 0.0, 9: 1.4, 10: 1.4, 11: 1.3, 12: 11.7, 13: 11.9, 14: 11.0, 15: 11.5}
+######## 62572652.EPI47F_g1_S4096_E32_I2048.txt
+== EPI47F_g1_S4096_E32_I2048 world=1
+ r0 span=1.632 iter=1.647 timed=1.612 named=96.9% cp={'dispatch': 0.095, 'arrival': 0.0186, 'gemm0': 0.8412, 'gemm1': 0.6752, 'combine': 0.0, 'drain': 0.0018}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.050(3%) wait_arrival=0.051(3%) gemm0=0.729(45%) gemm1=0.661(40%) combine=0.000(0%) wait_dep=0.029(2%) wait_tail=0.000(0%) sched_overhead=0.050(3%) exit_idle=0.062(4%)
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.20,ge0.57,ge0.00,co0.00,wa0.21; 0.25: di0.00,ge0.94,ge0.00,co0.00,wa0.02; 0.50: di0.00,ge0.92,ge0.00,co0.00,wa0.03; 0.75: di0.00,ge0.49,ge0.42,co0.00,wa0.04; 1.00: di0.00,ge0.00,ge0.98,co0.00,wa0.01; 1.25: di0.00,ge0.00,ge0.97,co0.00,wa0.01; 1.50: di0.00,ge0.00,ge0.27,co0.00,wa0.00
+######## 62572652.EPI47F_g4_S4096_E128_I2048.txt
+== EPI47F_g4_S4096_E128_I2048 world=4
+ r0 span=4.188 iter=4.207 timed=4.070 named=95.0% cp={'dispatch': 0.2719, 'arrival': 0.1222, 'gemm0': 2.4922, 'gemm1': 1.122, 'combine': 0.1781, 'drain': 0.0019}
+    arrivals {'disp_local_p50': 0.2903, 'disp_local_last': 0.3941, 'comb_local_p50': 3.4521, 'comb_local_last': 4.1408, 'dissue_last': 0.2695}
+ r1 span=4.183 iter=4.201 timed=4.066 named=95.0% cp={'dispatch': 0.2827, 'arrival': 0.1167, 'gemm0': 2.3591, 'gemm1': 1.1261, 'combine': 0.2963, 'drain': 0.0019}
+    arrivals {'disp_local_p50': 0.2519, 'disp_local_last': 0.3994, 'comb_local_p50': 3.439, 'comb_local_last': 4.1387, 'dissue_last': 0.2798}
+ r2 span=4.149 iter=4.167 timed=4.091 named=95.2% cp={'dispatch': 0.2678, 'arrival': 0.114, 'gemm0': 2.4074, 'gemm1': 1.2375, 'combine': 0.1205, 'drain': 0.0018}
+    arrivals {'disp_local_p50': 0.2736, 'disp_local_last': 0.3818, 'comb_local_p50': 3.3033, 'comb_local_last': 4.101, 'dissue_last': 0.265}
+ r3 span=4.151 iter=4.171 timed=4.094 named=94.9% cp={'dispatch': 0.2497, 'arrival': 0.2049, 'gemm0': 2.6977, 'gemm1': 0.9757, 'combine': 0.0202, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.2583, 'disp_local_last': 0.4546, 'comb_local_p50': 3.3193, 'comb_local_last': 4.1013, 'dissue_last': 0.2476}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.104(3%) wait_arrival=0.062(1%) gemm0=2.174(52%) gemm1=0.856(21%) combine=0.334(8%) wait_dep=0.407(10%) wait_tail=0.000(0%) sched_overhead=0.207(5%) exit_idle=0.023(1%)
+ global us: {'last_gemm0_end': 3163.1, 'last_gemm1_end': 4138.9, 'last_combine_end': 4186.4, 'combine_tail': 47.5, 'combine_busy_per_cta': 334.2}
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.42,ge0.33,ge0.00,co0.00,wa0.23; 0.25: di0.00,ge0.92,ge0.00,co0.00,wa0.03; 0.50: di0.00,ge0.89,ge0.00,co0.00,wa0.04; 0.75: di0.00,ge0.89,ge0.00,co0.00,wa0.05; 1.00: di0.00,ge0.88,ge0.00,co0.00,wa0.06; 1.25: di0.00,ge0.88,ge0.00,co0.00,wa0.06; 1.50: di0.00,ge0.87,ge0.01,co0.00,wa0.05; 1.75: di0.00,ge0.87,ge0.00,co0.00,wa0.06; 2.00: di0.00,ge0.85,ge0.01,co0.00,wa0.08; 2.25: di0.00,ge0.77,ge0.08,co0.00,wa0.09; 2.50: di0.00,ge0.51,ge0.31,co0.04,wa0.09; 2.75: di0.00,ge0.05,ge0.68,co0.17,wa0.07; 3.00: di0.00,ge0.01,ge0.57,co0.28,wa0.10; 3.25: di0.00,ge0.00,ge0.67,co0.23,wa0.06; 3.50: di0.00,ge0.00,ge0.61,co0.29,wa0.07; 3.75: di0.00,ge0.00,ge0.41,co0.27,wa0.29; 4.00: di0.00,ge0.00,ge0.07,co0.06,wa0.44
+ dispatch latency: {'n': 384, 'p50_us': 95.6, 'p90_us': 177.1, 'max_us': 246.0} start skew us: {0: 0.0, 1: 0.1, 2: 0.1, 3: 10.9}
+######## 62572652.EPI47F_g4_S4096_E32_I2048.txt
+== EPI47F_g4_S4096_E32_I2048 world=4
+ r0 span=1.653 iter=1.672 timed=1.652 named=96.4% cp={'dispatch': 0.22, 'arrival': 0.037, 'gemm0': 0.7779, 'gemm1': 0.5742, 'combine': 0.0416, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.2244, 'disp_local_last': 0.257, 'comb_local_p50': 1.196, 'comb_local_last': 1.5424, 'dissue_last': 0.218}
+ r1 span=1.674 iter=1.693 timed=1.652 named=96.4% cp={'dispatch': 0.2294, 'arrival': 0.0137, 'gemm0': 0.8031, 'gemm1': 0.5688, 'combine': 0.0568, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.2167, 'disp_local_last': 0.2431, 'comb_local_p50': 1.2244, 'comb_local_last': 1.6124, 'dissue_last': 0.2275}
+ r2 span=1.653 iter=1.672 timed=1.660 named=96.6% cp={'dispatch': 0.2182, 'arrival': 0.0272, 'gemm0': 0.8424, 'gemm1': 0.4671, 'combine': 0.0964, 'drain': 0.0019}
+    arrivals {'disp_local_p50': 0.2095, 'disp_local_last': 0.2454, 'comb_local_p50': 1.2415, 'comb_local_last': 1.5892, 'dissue_last': 0.2152}
+ r3 span=1.704 iter=1.722 timed=1.649 named=96.3% cp={'dispatch': 0.2215, 'arrival': 0.0276, 'gemm0': 0.8461, 'gemm1': 0.5237, 'combine': 0.083, 'drain': 0.0018}
+    arrivals {'disp_local_p50': 0.2126, 'disp_local_last': 0.2491, 'comb_local_p50': 1.3524, 'comb_local_last': 1.6213, 'dissue_last': 0.2195}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.098(6%) wait_arrival=0.058(3%) gemm0=0.678(41%) gemm1=0.394(24%) combine=0.297(18%) wait_dep=0.049(3%) wait_tail=0.000(0%) sched_overhead=0.060(4%) exit_idle=0.037(2%)
+ global us: {'last_gemm0_end': 1095.7, 'last_gemm1_end': 1619.4, 'last_combine_end': 1702.3, 'combine_tail': 82.9, 'combine_busy_per_cta': 296.7}
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.39,ge0.35,ge0.00,co0.00,wa0.23; 0.25: di0.00,ge0.93,ge0.00,co0.00,wa0.02; 0.50: di0.00,ge0.83,ge0.09,co0.01,wa0.03; 0.75: di0.00,ge0.57,ge0.25,co0.09,wa0.04; 1.00: di0.00,ge0.03,ge0.64,co0.27,wa0.03; 1.25: di0.00,ge0.00,ge0.50,co0.46,wa0.01; 1.50: di0.00,ge0.00,ge0.10,co0.36,wa0.06
+ dispatch latency: {'n': 96, 'p50_us': 21.4, 'p90_us': 36.3, 'max_us': 47.4} start skew us: {0: 0.5, 1: 0.0, 2: 0.5, 3: 0.5}
+######## 62572022.PAPER_g8_S16384_E32_I2048.txt
+== PAPER_g8_S16384_E32_I2048 world=8
+ r0 span=12.970 iter=13.022 timed=12.545 named=98.4% cp={'dispatch': 0.4448, 'arrival': 6.3838, 'gemm0': 0.4785, 'gemm1': 0.1222, 'combine': 5.5384, 'drain': 0.0026}
+    arrivals {'disp_local_p50': 0.4602, 'disp_local_last': 0.4659, 'disp_remote_p50': 5.553, 'disp_remote_last': 6.8286, 'comb_local_p50': 3.4206, 'comb_local_last': 4.6963, 'comb_remote_p50': 9.7935, 'comb_remote_last': 12.9048, 'cput_first': 3.4969, 'cput_p50': 6.1557, 'cput_last': 7.4272, 'dissue_last': 0.4424}
+ r1 span=12.498 iter=12.552 timed=12.354 named=98.4% cp={'dispatch': 0.4336, 'arrival': 6.442, 'gemm0': 0.2292, 'gemm1': 0.1359, 'combine': 5.2541, 'drain': 0.0029}
+    arrivals {'disp_local_p50': 0.4559, 'disp_local_last': 0.4721, 'disp_remote_p50': 3.5747, 'disp_remote_last': 6.8756, 'comb_local_p50': 3.4359, 'comb_local_last': 4.6904, 'comb_remote_p50': 8.5773, 'comb_remote_last': 12.4343, 'cput_first': 4.2891, 'cput_p50': 5.8576, 'cput_last': 7.2382, 'dissue_last': 0.4281}
+ r2 span=13.559 iter=13.613 timed=12.413 named=98.4% cp={'dispatch': 0.4409, 'arrival': 4.2728, 'gemm0': 1.6743, 'gemm1': 0.5156, 'combine': 6.6529, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.4415, 'disp_local_last': 0.472, 'disp_remote_p50': 3.5188, 'disp_remote_last': 4.7137, 'comb_local_p50': 2.7341, 'comb_local_last': 4.869, 'comb_remote_p50': 9.8364, 'comb_remote_last': 13.494, 'cput_first': 2.947, 'cput_p50': 6.4294, 'cput_last': 6.9015, 'dissue_last': 0.4349}
+ r3 span=12.853 iter=12.905 timed=12.471 named=98.3% cp={'dispatch': 0.4343, 'arrival': 4.0495, 'gemm0': 2.0157, 'gemm1': 0.4169, 'combine': 5.9343, 'drain': 0.0021}
+    arrivals {'disp_local_p50': 0.45, 'disp_local_last': 0.4782, 'disp_remote_p50': 2.4817, 'disp_remote_last': 4.4838, 'comb_local_p50': 2.6829, 'comb_local_last': 4.71, 'comb_remote_p50': 9.709, 'comb_remote_last': 12.7879, 'cput_first': 4.7481, 'cput_p50': 6.4872, 'cput_last': 6.9138, 'dissue_last': 0.4305}
+ r4 span=12.562 iter=12.617 timed=12.444 named=98.3% cp={'dispatch': 0.445, 'arrival': 4.4584, 'gemm0': 1.8578, 'gemm1': 0.2106, 'combine': 5.5877, 'drain': 0.0023}
+    arrivals {'disp_local_p50': 0.4544, 'disp_local_last': 0.487, 'disp_remote_p50': 3.9921, 'disp_remote_last': 4.9034, 'comb_local_p50': 2.7734, 'comb_local_last': 5.3355, 'comb_remote_p50': 9.8557, 'comb_remote_last': 12.4959, 'cput_first': 4.5871, 'cput_p50': 6.0619, 'cput_last': 6.9696, 'dissue_last': 0.4415}
+ r5 span=12.136 iter=12.190 timed=12.089 named=98.2% cp={'dispatch': 0.446, 'arrival': 4.2676, 'gemm0': 1.8857, 'gemm1': 0.2451, 'combine': 5.2888, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.4654, 'disp_local_last': 0.4802, 'disp_remote_p50': 2.7651, 'disp_remote_last': 4.7136, 'comb_local_p50': 2.7954, 'comb_local_last': 4.9, 'comb_remote_p50': 8.9531, 'comb_remote_last': 12.071, 'cput_first': 4.4036, 'cput_p50': 6.3257, 'cput_last': 6.842, 'dissue_last': 0.4424}
+ r6 span=12.754 iter=12.809 timed=12.438 named=98.3% cp={'dispatch': 0.4422, 'arrival': 5.4074, 'gemm0': 0.934, 'gemm1': 0.127, 'combine': 5.8397, 'drain': 0.0036}
+    arrivals {'disp_local_p50': 0.4637, 'disp_local_last': 0.4811, 'disp_remote_p50': 3.3319, 'disp_remote_last': 5.8496, 'comb_local_p50': 3.0886, 'comb_local_last': 3.4021, 'comb_remote_p50': 10.2046, 'comb_remote_last': 12.6886, 'cput_first': 2.5724, 'cput_p50': 5.9732, 'cput_last': 6.9083, 'dissue_last': 0.4389}
+ r7 span=12.836 iter=12.891 timed=12.613 named=98.4% cp={'dispatch': 0.4326, 'arrival': 6.867, 'gemm0': 0.6139, 'gemm1': 0.1174, 'combine': 4.8023, 'drain': 0.0033}
+    arrivals {'disp_local_p50': 0.4434, 'disp_local_last': 0.4773, 'disp_remote_p50': 6.3417, 'disp_remote_last': 7.2996, 'comb_local_p50': 3.0961, 'comb_local_last': 3.3876, 'comb_remote_p50': 10.1985, 'comb_remote_last': 12.7717, 'cput_first': 3.9085, 'cput_p50': 6.8925, 'cput_last': 8.0289, 'dissue_last': 0.4292}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.222(2%) wait_arrival=0.491(4%) gemm0=3.611(28%) gemm1=1.756(14%) combine=1.252(10%) wait_dep=5.186(41%) wait_tail=0.000(0%) sched_overhead=0.209(2%) exit_idle=0.044(0%)
+ global us: {'last_gemm0_end': 7915.6, 'last_gemm1_end': 8032.9, 'last_combine_end': 13561.2, 'combine_tail': 5528.3, 'combine_busy_per_cta': 1252.0}
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.59,ge0.00,ge0.00,co0.00,wa0.40; 0.25: di0.29,ge0.47,ge0.00,co0.00,wa0.22; 0.50: di0.00,ge0.98,ge0.00,co0.00,wa0.01; 0.75: di0.00,ge0.90,ge0.07,co0.00,wa0.01; 1.00: di0.00,ge0.98,ge0.00,co0.00,wa0.01; 1.25: di0.00,ge0.97,ge0.00,co0.00,wa0.01; 1.50: di0.00,ge0.97,ge0.00,co0.00,wa0.01; 1.75: di0.00,ge0.97,ge0.00,co0.00,wa0.01; 2.00: di0.00,ge0.96,ge0.01,co0.00,wa0.01; 2.25: di0.00,ge0.61,ge0.35,co0.00,wa0.01; 2.50: di0.00,ge0.11,ge0.82,co0.01,wa0.02; 2.75: di0.00,ge0.19,ge0.71,co0.05,wa0.02; 3.00: di0.00,ge0.23,ge0.61,co0.10,wa0.02; 3.25: di0.00,ge0.41,ge0.24,co0.29,wa0.03; 3.50: di0.00,ge0.45,ge0.17,co0.32,wa0.03; 3.75: di0.00,ge0.38,ge0.18,co0.37,wa0.03; 4.00: di0.00,ge0.37,ge0.19,co0.33,wa0.09; 4.25: di0.00,ge0.37,ge0.32,co0.16,wa0.12; 4.50: di0.00,ge0.14,ge0.49,co0.12,wa0.22; 4.75: di0.00,ge0.41,ge0.25,co0.15,wa0.16; 5.00: di0.00,ge0.48,ge0.22,co0.16,wa0.11; 5.25: di0.00,ge0.51,ge0.14,co0.25,wa0.07; 5.50: di0.00,ge0.46,ge0.22,co0.22,wa0.07; 5.75: di0.00,ge0.54,ge0.22,co0.17,wa0.04; 6.00: di0.00,ge0.47,ge0.28,co0.17,wa0.06; 6.25: di0.00,ge0.30,ge0.45,co0.07,wa0.16; 6.50: di0.00,ge0.28,ge0.53,co0.07,wa0.08; 6.75: di0.00,ge0.25,ge0.26,co0.07,wa0.39; 7.00: di0.00,ge0.15,ge0.12,co0.09,wa0.63; 7.25: di0.00,ge0.06,ge0.07,co0.09,wa0.76; 7.50: di0.00,ge0.06,ge0.04,co0.09,wa0.80; 7.75: di0.00,ge0.01,ge0.06,co0.08,wa0.84; 8.00: di0.00,ge0.00,ge0.00,co0.09,wa0.90; 8.25: di0.00,ge0.00,ge0.00,co0.08,wa0.92; 8.50: di0.00,ge0.00,ge0.00,co0.10,wa0.90; 8.75: di0.00,ge0.00,ge0.00,co0.09,wa0.91; 9.00: di0.00,ge0.00,
+ dispatch latency: {'n': 224, 'p50_us': 1138.0, 'p90_us': 5199.4, 'max_us': 6864.2} start skew us: {0: 2.2, 1: 6.1, 2: 4.7, 3: 11.5, 4: 0.8, 5: 0.0, 6: 2.0, 7: 2.0}
+######## 62572022.PAPER_g8_S4096_E32_I2048.txt
+== PAPER_g8_S4096_E32_I2048 world=8
+ r0 span=3.185 iter=3.204 timed=3.091 named=98.2% cp={'dispatch': 0.1796, 'arrival': 1.6373, 'gemm0': 0.2987, 'gemm1': 0.0771, 'combine': 0.9898, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.1597, 'disp_local_last': 0.1828, 'disp_remote_p50': 1.3716, 'disp_remote_last': 1.8169, 'comb_local_p50': 0.873, 'comb_local_last': 1.201, 'comb_remote_p50': 2.3084, 'comb_remote_last': 3.1212, 'cput_first': 1.2453, 'cput_p50': 1.7772, 'cput_last': 2.1899, 'dissue_last': 0.1773}
+ r1 span=3.143 iter=3.162 timed=2.860 named=98.2% cp={'dispatch': 0.1745, 'arrival': 1.4959, 'gemm0': 0.1897, 'gemm1': 0.0797, 'combine': 1.2003, 'drain': 0.0027}
+    arrivals {'disp_local_p50': 0.1716, 'disp_local_last': 0.1982, 'disp_remote_p50': 0.9334, 'disp_remote_last': 1.6704, 'comb_local_p50': 0.9719, 'comb_local_last': 1.4322, 'comb_remote_p50': 2.3365, 'comb_remote_last': 3.0783, 'cput_first': 1.2344, 'cput_p50': 1.6772, 'cput_last': 1.9376, 'dissue_last': 0.1712}
+ r2 span=3.101 iter=3.119 timed=3.110 named=98.1% cp={'dispatch': 0.1783, 'arrival': 0.9748, 'gemm0': 0.6701, 'gemm1': 0.0778, 'combine': 1.1972, 'drain': 0.0025}
+    arrivals {'disp_local_p50': 0.1751, 'disp_local_last': 0.1991, 'disp_remote_p50': 0.7139, 'disp_remote_last': 1.1531, 'comb_local_p50': 0.9133, 'comb_local_last': 1.359, 'comb_remote_p50': 2.3876, 'comb_remote_last': 3.0381, 'cput_first': 1.3533, 'cput_p50': 1.7043, 'cput_last': 1.8988, 'dissue_last': 0.1757}
+ r3 span=3.190 iter=3.209 timed=3.129 named=98.1% cp={'dispatch': 0.1763, 'arrival': 1.0203, 'gemm0': 0.6397, 'gemm1': 0.0743, 'combine': 1.2757, 'drain': 0.0034}
+    arrivals {'disp_local_p50': 0.1707, 'disp_local_last': 0.1988, 'disp_remote_p50': 0.882, 'disp_remote_last': 1.1966, 'comb_local_p50': 0.9063, 'comb_local_last': 1.2953, 'comb_remote_p50': 2.5578, 'comb_remote_last': 3.1281, 'cput_first': 0.7796, 'cput_p50': 1.7131, 'cput_last': 1.908, 'dissue_last': 0.1741}
+ r4 span=3.057 iter=3.077 timed=3.011 named=98.1% cp={'dispatch': 0.1807, 'arrival': 0.9734, 'gemm0': 0.6514, 'gemm1': 0.0907, 'combine': 1.1581, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.1651, 'disp_local_last': 0.188, 'disp_remote_p50': 0.6397, 'disp_remote_last': 1.1541, 'comb_local_p50': 0.8818, 'comb_local_last': 1.2243, 'comb_remote_p50': 2.3662, 'comb_remote_last': 2.9943, 'cput_first': 1.1839, 'cput_p50': 1.7388, 'cput_last': 1.894, 'dissue_last': 0.1771}
+ r5 span=3.159 iter=3.178 timed=3.215 named=98.2% cp={'dispatch': 0.1772, 'arrival': 0.8439, 'gemm0': 0.726, 'gemm1': 0.1207, 'combine': 1.2882, 'drain': 0.0028}
+    arrivals {'disp_local_p50': 0.1734, 'disp_local_last': 0.1956, 'disp_remote_p50': 1.0059, 'disp_remote_last': 1.0211, 'comb_local_p50': 0.8725, 'comb_local_last': 1.3151, 'comb_remote_p50': 2.7441, 'comb_remote_last': 3.0974, 'cput_first': 1.1588, 'cput_p50': 1.7104, 'cput_last': 1.8653, 'dissue_last': 0.1749}
+ r6 span=3.072 iter=3.091 timed=3.032 named=98.2% cp={'dispatch': 0.1785, 'arrival': 1.4825, 'gemm0': 0.2215, 'gemm1': 0.0835, 'combine': 1.1031, 'drain': 0.0025}
+    arrivals {'disp_local_p50': 0.16, 'disp_local_last': 0.193, 'disp_remote_p50': 1.0177, 'disp_remote_last': 1.661, 'comb_local_p50': 0.9567, 'comb_local_last': 1.3804, 'comb_remote_p50': 2.2273, 'comb_remote_last': 3.01, 'cput_first': 1.1654, 'cput_p50': 1.6625, 'cput_last': 1.9637, 'dissue_last': 0.1762}
+ r7 span=3.204 iter=3.223 timed=2.973 named=98.3% cp={'dispatch': 0.1659, 'arrival': 1.5952, 'gemm0': 0.3425, 'gemm1': 0.1521, 'combine': 0.9455, 'drain': 0.0027}
+    arrivals {'disp_local_p50': 0.1609, 'disp_local_last': 0.1926, 'disp_remote_p50': 1.6511, 'disp_remote_last': 1.7611, 'comb_local_p50': 0.9315, 'comb_local_last': 1.284, 'comb_remote_p50': 2.2892, 'comb_remote_last': 3.1418, 'cput_first': 1.2663, 'cput_p50': 2.1228, 'cput_last': 2.2529, 'dissue_last': 0.1628}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.068(2%) wait_arrival=0.173(6%) gemm0=0.904(29%) gemm1=0.408(13%) combine=0.323(10%) wait_dep=1.164(37%) wait_tail=0.000(0%) sched_overhead=0.057(2%) exit_idle=0.041(1%)
+ global us: {'last_gemm0_end': 2123.5, 'last_gemm1_end': 2257.3, 'last_combine_end': 3202.7, 'combine_tail': 945.5, 'combine_busy_per_cta': 323.0}
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.27,ge0.46,ge0.00,co0.00,wa0.26; 0.25: di0.00,ge0.97,ge0.00,co0.00,wa0.01; 0.50: di0.00,ge0.64,ge0.31,co0.00,wa0.01; 0.75: di0.00,ge0.37,ge0.40,co0.15,wa0.05; 1.00: di0.00,ge0.30,ge0.25,co0.29,wa0.13; 1.25: di0.00,ge0.44,ge0.20,co0.23,wa0.10; 1.50: di0.00,ge0.29,ge0.29,co0.13,wa0.27; 1.75: di0.00,ge0.14,ge0.13,co0.10,wa0.63; 2.00: di0.00,ge0.01,ge0.06,co0.09,wa0.83; 2.25: di0.00,ge0.00,ge0.00,co0.09,wa0.90; 2.50: di0.00,ge0.00,ge0.00,co0.08,wa0.91; 2.75: di0.00,ge0.00,ge0.00,co0.08,wa0.92; 3.00: di0.00,ge0.00,ge0.00,co0.05,wa0.33
+ dispatch latency: {'n': 224, 'p50_us': 336.0, 'p90_us': 1236.4, 'max_us': 1688.1} start skew us: {0: 7.9, 1: 7.2, 2: 7.2, 3: 8.7, 4: 1.2, 5: 0.0, 6: 0.7, 7: 1.6}
+######## 62572023.PAPER_g16_S4096_E32_I2048.txt
+== PAPER_g16_S4096_E32_I2048 world=16
+ r0 span=4.577 iter=4.597 timed=5.012 named=99.0% cp={'dispatch': 0.1414, 'arrival': 2.5555, 'gemm0': 0.1862, 'gemm1': 0.0901, 'combine': 1.6005, 'drain': 0.0031}
+    arrivals {'disp_local_p50': 0.1284, 'disp_local_last': 0.1308, 'disp_remote_p50': 2.0748, 'disp_remote_last': 2.6969, 'comb_local_p50': 0.5611, 'comb_local_last': 0.7253, 'comb_remote_p50': 3.7026, 'comb_remote_last': 4.5147, 'cput_first': 1.4391, 'cput_p50': 2.496, 'cput_last': 2.9708, 'dissue_last': 0.1389}
+ r1 span=5.408 iter=5.428 timed=4.944 named=99.0% cp={'dispatch': 0.1236, 'arrival': 2.5685, 'gemm0': 0.3765, 'gemm1': 0.0745, 'combine': 2.2627, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.1365, 'disp_local_last': 0.1413, 'disp_remote_p50': 2.2676, 'disp_remote_last': 2.6921, 'comb_local_p50': 0.5164, 'comb_local_last': 0.7388, 'comb_remote_p50': 4.6425, 'comb_remote_last': 5.3472, 'cput_first': 0.8916, 'cput_p50': 2.8165, 'cput_last': 3.1407, 'dissue_last': 0.1217}
+ r2 span=4.922 iter=4.941 timed=4.988 named=99.1% cp={'dispatch': 0.1329, 'arrival': 2.8084, 'gemm0': 0.1699, 'gemm1': 0.0804, 'combine': 1.7279, 'drain': 0.0025}
+    arrivals {'disp_local_p50': 0.124, 'disp_local_last': 0.1416, 'disp_remote_p50': 1.6348, 'disp_remote_last': 2.9413, 'comb_local_p50': 0.4742, 'comb_local_last': 0.7553, 'comb_remote_p50': 4.0294, 'comb_remote_last': 4.8636, 'cput_first': 0.7343, 'cput_p50': 1.9267, 'cput_last': 3.1879, 'dissue_last': 0.1294}
+ r3 span=5.126 iter=5.145 timed=4.946 named=99.0% cp={'dispatch': 0.1269, 'arrival': 1.8099, 'gemm0': 0.174, 'gemm1': 0.0812, 'combine': 2.931, 'drain': 0.0028}
+    arrivals {'disp_local_p50': 0.1274, 'disp_local_last': 0.1465, 'disp_remote_p50': 1.1724, 'disp_remote_last': 1.9368, 'comb_local_p50': 0.5183, 'comb_local_last': 0.6796, 'comb_remote_p50': 4.342, 'comb_remote_last': 5.065, 'cput_first': 0.6921, 'cput_p50': 1.6665, 'cput_last': 2.1869, 'dissue_last': 0.1216}
+ r4 span=5.438 iter=5.458 timed=5.078 named=99.1% cp={'dispatch': 0.1499, 'arrival': 1.9481, 'gemm0': 0.2567, 'gemm1': 0.0834, 'combine': 2.997, 'drain': 0.0031}
+    arrivals {'disp_local_p50': 0.1248, 'disp_local_last': 0.1382, 'disp_remote_p50': 1.4326, 'disp_remote_last': 2.098, 'comb_local_p50': 0.6129, 'comb_local_last': 0.769, 'comb_remote_p50': 4.2245, 'comb_remote_last': 5.3768, 'cput_first': 0.658, 'cput_p50': 1.72, 'cput_last': 2.4359, 'dissue_last': 0.147}
+ r5 span=4.787 iter=4.807 timed=5.062 named=99.0% cp={'dispatch': 0.1228, 'arrival': 2.3469, 'gemm0': 0.1757, 'gemm1': 0.0809, 'combine': 2.0575, 'drain': 0.0031}
+    arrivals {'disp_local_p50': 0.1246, 'disp_local_last': 0.1539, 'disp_remote_p50': 1.2288, 'disp_remote_last': 2.4697, 'comb_local_p50': 0.4673, 'comb_local_last': 0.7097, 'comb_remote_p50': 3.3421, 'comb_remote_last': 4.7226, 'cput_first': 0.643, 'cput_p50': 1.7634, 'cput_last': 2.722, 'dissue_last': 0.1192}
+ r6 span=4.982 iter=5.002 timed=5.016 named=99.0% cp={'dispatch': 0.1275, 'arrival': 2.2085, 'gemm0': 0.1717, 'gemm1': 0.0795, 'combine': 2.3922, 'drain': 0.0027}
+    arrivals {'disp_local_p50': 0.1291, 'disp_local_last': 0.1436, 'disp_remote_p50': 1.3563, 'disp_remote_last': 2.336, 'comb_local_p50': 0.5601, 'comb_local_last': 0.6773, 'comb_remote_p50': 3.3821, 'comb_remote_last': 4.9211, 'cput_first': 0.6968, 'cput_p50': 1.6451, 'cput_last': 2.5833, 'dissue_last': 0.1248}
+ r7 span=5.202 iter=5.221 timed=5.058 named=99.1% cp={'dispatch': 0.1283, 'arrival': 2.0485, 'gemm0': 0.1982, 'gemm1': 0.0782, 'combine': 2.7446, 'drain': 0.0037}
+    arrivals {'disp_local_p50': 0.1242, 'disp_local_last': 0.1573, 'disp_remote_p50': 1.5757, 'disp_remote_last': 2.1768, 'comb_local_p50': 0.5477, 'comb_local_last': 0.6708, 'comb_remote_p50': 3.8227, 'comb_remote_last': 5.1398, 'cput_first': 0.6512, 'cput_p50': 1.864, 'cput_last': 2.4511, 'dissue_last': 0.1254}
+ r8 span=4.051 iter=4.072 timed=4.950 named=98.8% cp={'dispatch': 0.126, 'arrival': 2.1048, 'gemm0': 0.205, 'gemm1': 0.0796, 'combine': 1.5325, 'drain': 0.0036}
+    arrivals {'disp_local_p50': 0.1315, 'disp_local_last': 0.1702, 'disp_remote_p50': 1.4089, 'disp_remote_last': 2.2308, 'comb_local_p50': 0.461, 'comb_local_last': 0.7362, 'comb_remote_p50': 3.1948, 'comb_remote_last': 3.9902, 'cput_first': 0.8412, 'cput_p50': 1.7975, 'cput_last': 2.5128, 'dissue_last': 0.1233}
+ r9 span=4.758 iter=4.778 timed=4.969 named=99.0% cp={'dispatch': 0.1284, 'arrival': 2.7085, 'gemm0': 0.1747, 'gemm1': 0.078, 'combine': 1.6657, 'drain': 0.0032}
+    arrivals {'disp_local_p50': 0.1252, 'disp_local_last': 0.1529, 'disp_remote_p50': 1.281, 'disp_remote_last': 2.8369, 'comb_local_p50': 0.4667, 'comb_local_last': 0.7021, 'comb_remote_p50': 3.4546, 'comb_remote_last': 4.6958, 'cput_first': 0.8573, 'cput_p50': 1.6226, 'cput_last': 3.0856, 'dissue_last': 0.1259}
+ r10 span=5.443 iter=5.463 timed=4.769 named=99.1% cp={'dispatch': 0.1376, 'arrival': 2.0391, 'gemm0': 0.1655, 'gemm1': 0.075, 'combine': 3.0224, 'drain': 0.0032}
+    arrivals {'disp_local_p50': 0.1253, 'disp_local_last': 0.1528, 'disp_remote_p50': 1.2729, 'disp_remote_last': 2.1767, 'comb_local_p50': 0.4762, 'comb_local_last': 0.6389, 'comb_remote_p50': 4.1301, 'comb_remote_last': 5.3827, 'cput_first': 0.8302, 'cput_p50': 1.7681, 'cput_last': 2.4149, 'dissue_last': 0.135}
+ r11 span=4.766 iter=4.785 timed=4.761 named=99.0% cp={'dispatch': 0.1468, 'arrival': 2.0826, 'gemm0': 0.1687, 'gemm1': 0.0797, 'combine': 2.2848, 'drain': 0.0031}
+    arrivals {'disp_local_p50': 0.1301, 'disp_local_last': 0.1365, 'disp_remote_p50': 1.2091, 'disp_remote_last': 2.2294, 'comb_local_p50': 0.5461, 'comb_local_last': 0.7043, 'comb_remote_p50': 3.93, 'comb_remote_last': 4.705, 'cput_first': 0.9239, 'cput_p50': 1.6079, 'cput_last': 2.4737, 'dissue_last': 0.1437}
+ r12 span=5.380 iter=5.400 timed=4.418 named=99.0% cp={'dispatch': 0.1313, 'arrival': 1.5475, 'gemm0': 0.3017, 'gemm1': 0.0755, 'combine': 3.3211, 'drain': 0.0031}
+    arrivals {'disp_local_p50': 0.1289, 'disp_local_last': 0.1466, 'disp_remote_p50': 1.0969, 'disp_remote_last': 1.6788, 'comb_local_p50': 0.4691, 'comb_local_last': 0.6466, 'comb_remote_p50': 4.6569, 'comb_remote_last': 5.3209, 'cput_first': 1.1969, 'cput_p50': 1.7698, 'cput_last': 2.0526, 'dissue_last': 0.1274}
+ r13 span=5.021 iter=5.041 timed=4.704 named=99.0% cp={'dispatch': 0.1304, 'arrival': 2.7131, 'gemm0': 0.174, 'gemm1': 0.0804, 'combine': 1.9203, 'drain': 0.0032}
+    arrivals {'disp_local_p50': 0.1292, 'disp_local_last': 0.1394, 'disp_remote_p50': 1.859, 'disp_remote_last': 2.8435, 'comb_local_p50': 0.4946, 'comb_local_last': 0.6971, 'comb_remote_p50': 3.6231, 'comb_remote_last': 4.9576, 'cput_first': 0.7874, 'cput_p50': 2.2351, 'cput_last': 3.0925, 'dissue_last': 0.1265}
+ r14 span=5.334 iter=5.354 timed=4.625 named=99.0% cp={'dispatch': 0.1294, 'arrival': 2.8068, 'gemm0': 0.1941, 'gemm1': 0.0848, 'combine': 2.1155, 'drain': 0.0033}
+    arrivals {'disp_local_p50': 0.1225, 'disp_local_last': 0.1352, 'disp_remote_p50': 2.2493, 'disp_remote_last': 2.9362, 'comb_local_p50': 0.4978, 'comb_local_last': 0.6842, 'comb_remote_p50': 4.1908, 'comb_remote_last': 5.2749, 'cput_first': 0.9913, 'cput_p50': 2.7582, 'cput_last': 3.213, 'dissue_last': 0.1267}
+ r15 span=4.815 iter=4.834 timed=4.541 named=99.0% cp={'dispatch': 0.1216, 'arrival': 2.8368, 'gemm0': 0.266, 'gemm1': 0.0918, 'combine': 1.4952, 'drain': 0.0033}
+    arrivals {'disp_local_p50': 0.1236, 'disp_local_last': 0.1425, 'disp_remote_p50': 2.3542, 'disp_remote_last': 2.9584, 'comb_local_p50': 0.4708, 'comb_local_last': 0.6153, 'comb_remote_p50': 3.5567, 'comb_remote_last': 4.752, 'cput_first': 0.7896, 'cput_p50': 2.6578, 'cput_last': 3.3137, 'dissue_last': 0.1188}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.055(1%) wait_arrival=1.161(23%) gemm0=0.833(17%) gemm1=0.373(7%) combine=0.264(5%) wait_dep=2.223(44%) wait_tail=0.000(0%) sched_overhead=0.049(1%) exit_idle=0.042(1%)
+ global us: {'last_gemm0_end': 3238.8, 'last_gemm1_end': 3330.6, 'last_combine_end': 5452.2, 'combine_tail': 2121.6, 'combine_busy_per_cta': 264.5}
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.22,ge0.50,ge0.00,co0.00,wa0.27; 0.25: di0.00,ge0.48,ge0.25,co0.08,wa0.17; 0.50: di0.00,ge0.17,ge0.17,co0.22,wa0.42; 0.75: di0.00,ge0.18,ge0.09,co0.02,wa0.70; 1.00: di0.00,ge0.25,ge0.09,co0.00,wa0.65; 1.25: di0.00,ge0.42,ge0.13,co0.00,wa0.43; 1.50: di0.00,ge0.32,ge0.18,co0.00,wa0.48; 1.75: di0.00,ge0.21,ge0.16,co0.00,wa0.62; 2.00: di0.00,ge0.35,ge0.10,co0.00,wa0.55; 2.25: di0.00,ge0.21,ge0.14,co0.01,wa0.62; 2.50: di0.00,ge0.14,ge0.07,co0.03,wa0.75; 2.75: di0.00,ge0.08,ge0.08,co0.07,wa0.76; 3.00: di0.00,ge0.02,ge0.03,co0.08,wa0.87; 3.25: di0.00,ge0.00,ge0.00,co0.08,wa0.92; 3.50: di0.00,ge0.00,ge0.00,co0.08,wa0.92; 3.75: di0.00,ge0.00,ge0.00,co0.07,wa0.92; 4.00: di0.00,ge0.00,ge0.00,co0.08,wa0.86
+ dispatch latency: {'n': 480, 'p50_us': 1174.7, 'p90_us': 2224.4, 'max_us': 2886.1} start skew us: {0: 46.8, 1: 46.4, 2: 46.9, 3: 47.1, 4: 8.7, 5: 9.8, 6: 8.1, 7: 9.0, 8: 0.8, 9: 0.0, 10: 2.8, 11: 2.7, 12: 12.0, 13: 12.1, 14: 13.2, 15: 14.4}
+######## 62572652.PAPER_g1_S4096_E32_I2048.txt
+== PAPER_g1_S4096_E32_I2048 world=1
+ r0 span=2.000 iter=2.015 timed=1.968 named=97.6% cp={'dispatch': 0.096, 'arrival': 0.031, 'gemm0': 1.2017, 'gemm1': 0.5542, 'combine': 0.1147, 'drain': 0.0019}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.051(3%) wait_arrival=0.051(3%) gemm0=1.046(52%) gemm1=0.440(22%) combine=0.310(16%) wait_dep=0.021(1%) wait_tail=0.000(0%) sched_overhead=0.048(2%) exit_idle=0.032(2%)
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.20,ge0.58,ge0.00,co0.00,wa0.20; 0.25: di0.00,ge0.98,ge0.00,co0.00,wa0.01; 0.50: di0.00,ge0.97,ge0.00,co0.00,wa0.01; 0.75: di0.00,ge0.97,ge0.00,co0.00,wa0.01; 1.00: di0.00,ge0.65,ge0.32,co0.00,wa0.01; 1.25: di0.00,ge0.03,ge0.81,co0.10,wa0.02; 1.50: di0.00,ge0.00,ge0.54,co0.41,wa0.02; 1.75: di0.00,ge0.00,ge0.09,co0.73,wa0.01
+######## 62572652.PAPER_g4_S4096_E128_I2048.txt
+== PAPER_g4_S4096_E128_I2048 world=4
+ r0 span=4.092 iter=4.109 timed=4.107 named=97.2% cp={'dispatch': 0.1653, 'arrival': 0.1684, 'gemm0': 2.7504, 'gemm1': 0.904, 'combine': 0.1012, 'drain': 0.0023}
+    arrivals {'disp_local_p50': 0.2109, 'disp_local_last': 0.3337, 'comb_local_p50': 3.2519, 'comb_local_last': 4.0553, 'dissue_last': 0.1625}
+ r1 span=4.120 iter=4.138 timed=4.086 named=97.2% cp={'dispatch': 0.1946, 'arrival': 0.078, 'gemm0': 2.66, 'gemm1': 1.1182, 'combine': 0.0668, 'drain': 0.0022}
+    arrivals {'disp_local_p50': 0.1731, 'disp_local_last': 0.2726, 'comb_local_p50': 3.1444, 'comb_local_last': 3.9892, 'dissue_last': 0.1919}
+ r2 span=4.066 iter=4.083 timed=4.060 named=97.3% cp={'dispatch': 0.1891, 'arrival': 0.106, 'gemm0': 2.494, 'gemm1': 1.1233, 'combine': 0.1509, 'drain': 0.0024}
+    arrivals {'disp_local_p50': 0.2083, 'disp_local_last': 0.2951, 'comb_local_p50': 3.3444, 'comb_local_last': 3.7368, 'dissue_last': 0.1862}
+ r3 span=4.028 iter=4.046 timed=4.093 named=97.2% cp={'dispatch': 0.1801, 'arrival': 0.1418, 'gemm0': 2.4717, 'gemm1': 1.0586, 'combine': 0.1737, 'drain': 0.0025}
+    arrivals {'disp_local_p50': 0.2097, 'disp_local_last': 0.3219, 'comb_local_p50': 3.3539, 'comb_local_last': 3.9662, 'dissue_last': 0.1762}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.066(2%) wait_arrival=0.051(1%) gemm0=2.445(60%) gemm1=0.940(23%) combine=0.341(8%) wait_dep=0.093(2%) wait_tail=0.000(0%) sched_overhead=0.113(3%) exit_idle=0.027(1%)
+ global us: {'last_gemm0_end': 3084.1, 'last_gemm1_end': 4051.1, 'last_combine_end': 4117.9, 'combine_tail': 66.8, 'combine_busy_per_cta': 341.2}
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.26,ge0.51,ge0.00,co0.00,wa0.20; 0.25: di0.00,ge0.98,ge0.00,co0.00,wa0.01; 0.50: di0.00,ge0.97,ge0.00,co0.00,wa0.01; 0.75: di0.00,ge0.96,ge0.01,co0.00,wa0.01; 1.00: di0.00,ge0.85,ge0.12,co0.00,wa0.01; 1.25: di0.00,ge0.91,ge0.06,co0.00,wa0.01; 1.50: di0.00,ge0.93,ge0.04,co0.00,wa0.01; 1.75: di0.00,ge0.93,ge0.04,co0.00,wa0.01; 2.00: di0.00,ge0.93,ge0.04,co0.00,wa0.01; 2.25: di0.00,ge0.95,ge0.01,co0.00,wa0.01; 2.50: di0.00,ge0.71,ge0.23,co0.02,wa0.01; 2.75: di0.00,ge0.15,ge0.65,co0.13,wa0.03; 3.00: di0.00,ge0.00,ge0.93,co0.01,wa0.02; 3.25: di0.00,ge0.00,ge0.85,co0.07,wa0.05; 3.50: di0.00,ge0.00,ge0.60,co0.31,wa0.05; 3.75: di0.00,ge0.00,ge0.18,co0.68,wa0.08; 4.00: di0.00,ge0.00,ge0.00,co0.15,wa0.04
+ dispatch latency: {'n': 384, 'p50_us': 93.9, 'p90_us': 154.7, 'max_us': 191.6} start skew us: {0: 0.0, 1: 0.3, 2: 0.9, 3: 2.1}
+######## 62572652.PAPER_g4_S4096_E32_I2048.txt
+== PAPER_g4_S4096_E32_I2048 world=4
+ r0 span=1.942 iter=1.960 timed=1.898 named=97.4% cp={'dispatch': 0.2368, 'arrival': 0.0069, 'gemm0': 1.163, 'gemm1': 0.4086, 'combine': 0.1243, 'drain': 0.0019}
+    arrivals {'disp_local_p50': 0.2013, 'disp_local_last': 0.2437, 'comb_local_p50': 1.4897, 'comb_local_last': 1.8476, 'dissue_last': 0.2327}
+ r1 span=2.004 iter=2.022 timed=1.912 named=97.5% cp={'dispatch': 0.2028, 'arrival': 0.0379, 'gemm0': 1.128, 'gemm1': 0.4803, 'combine': 0.1532, 'drain': 0.0021}
+    arrivals {'disp_local_p50': 0.2019, 'disp_local_last': 0.2407, 'comb_local_p50': 1.5217, 'comb_local_last': 1.9455, 'dissue_last': 0.2005}
+ r2 span=1.933 iter=1.952 timed=1.909 named=97.6% cp={'dispatch': 0.2118, 'arrival': 0.0386, 'gemm0': 1.0336, 'gemm1': 0.5035, 'combine': 0.1431, 'drain': 0.0025}
+    arrivals {'disp_local_p50': 0.2164, 'disp_local_last': 0.2504, 'comb_local_p50': 1.3741, 'comb_local_last': 1.7791, 'dissue_last': 0.2097}
+ r3 span=2.006 iter=2.024 timed=1.983 named=97.7% cp={'dispatch': 0.2164, 'arrival': 0.0276, 'gemm0': 1.2255, 'gemm1': 0.4723, 'combine': 0.0619, 'drain': 0.0019}
+    arrivals {'disp_local_p50': 0.2017, 'disp_local_last': 0.244, 'comb_local_p50': 1.514, 'comb_local_last': 1.8509, 'dissue_last': 0.2132}
+ CTA mean ms: launch_skew=0.000(0%) dispatch=0.095(5%) wait_arrival=0.051(3%) gemm0=0.979(50%) gemm1=0.428(22%) combine=0.305(15%) wait_dep=0.027(1%) wait_tail=0.000(0%) sched_overhead=0.048(2%) exit_idle=0.037(2%)
+ global us: {'last_gemm0_end': 1470.7, 'last_gemm1_end': 1943.0, 'last_combine_end': 2004.9, 'combine_tail': 61.9, 'combine_busy_per_cta': 305.2}
+ timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: 0.00: di0.38,ge0.40,ge0.00,co0.00,wa0.20; 0.25: di0.00,ge0.98,ge0.00,co0.00,wa0.01; 0.50: di0.00,ge0.96,ge0.01,co0.00,wa0.01; 0.75: di0.00,ge0.89,ge0.08,co0.00,wa0.01; 1.00: di0.00,ge0.60,ge0.35,co0.01,wa0.01; 1.25: di0.00,ge0.09,ge0.74,co0.11,wa0.02; 1.50: di0.00,ge0.00,ge0.49,co0.46,wa0.02; 1.75: di0.00,ge0.00,ge0.04,co0.64,wa0.03
+ dispatch latency: {'n': 96, 'p50_us': 21.3, 'p90_us': 40.8, 'max_us': 52.6} start skew us: {0: 0.5, 1: 0.0, 2: 0.8, 3: 1.2}

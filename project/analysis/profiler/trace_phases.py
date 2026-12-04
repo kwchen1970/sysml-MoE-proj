@@ -25,6 +25,7 @@ import statistics as st
 from collections import defaultdict
 
 TASK_NAMES = {0: "gemm0", 1: "gemm1", 2: "combine"}
+BIN_NS = 250_000
 CTA_PHASES = ["launch_skew", "dispatch", "wait_arrival", "gemm0", "gemm1", "combine",
               "wait_dep", "wait_tail", "sched_overhead", "exit_idle"]
 
@@ -149,6 +150,18 @@ def analyse_rank(events, marks):
             continue
         seq[name] = round(max(v, prev) - prev, 4)
         prev = max(v, prev)
+    nb = int(span // BIN_NS) + 1
+    tl = [defaultdict(float) for _ in range(nb)]
+    for (b, role, state, s_, e_, w0, w1, tt, tile) in proc:
+        cls = TASK_NAMES.get(tt, "task") if state == "task" else state
+        lo = s_ - k0
+        while lo < e_ - k0:
+            bi = int(lo // BIN_NS)
+            hi = min(e_ - k0, (bi + 1) * BIN_NS)
+            tl[bi][cls] += hi - lo
+            lo = hi
+    ncta = max(nproc, 1)
+    timeline = [{c: round(v / (BIN_NS * ncta), 3) for c, v in t.items() if c != "other"} for t in tl]
     tile_stats = {k: {"n": len(v), "mean_us": round(st.mean(v) / 1e3, 2),
                       "p50_us": round(st.median(v) / 1e3, 2), "max_us": round(max(v) / 1e3, 2)}
                   for k, v in tiles.items()}
@@ -159,7 +172,8 @@ def analyse_rank(events, marks):
         "cta_pct": {k: round(100 * v / cta_sum, 1) for k, v in cta.items()},
         "named_pct": round(100 * named / cta_sum, 1),
         "milestones_ms": milestones, "critical_path_ms": seq, "tiles": tile_stats,
-        "k0_ns": k0, "k1_ns": k1,
+        "k0_ns": k0, "k1_ns": k1, "timeline": timeline,
+        "g0_end_ns": g0_end, "g1_end_ns": g1_end, "cb_end_ns": cb_end,
     }
 
 
@@ -295,6 +309,17 @@ def main():
             out["kernel_start_skew_us"] = {r: round((v - base) / 1e3, 1) for r, v in offs.items()}
             ends = {r: res[r]["k1_ns"] + per_rank[r]["calib"][0] for r in res if per_rank[r]["calib"]}
             out["kernel_end_rel_us"] = {r: round((v - base) / 1e3, 1) for r, v in ends.items()}
+            if world > 1:
+                al = lambda key: {r: res[r][key] + per_rank[r]["calib"][0] for r in res
+                                  if per_rank[r]["calib"] and res[r][key] is not None}
+                g1, cb, g0 = al("g1_end_ns"), al("cb_end_ns"), al("g0_end_ns")
+                if g1 and cb:
+                    out["global_us"] = {"last_gemm0_end": round((max(g0.values()) - base) / 1e3, 1),
+                                        "last_gemm1_end": round((max(g1.values()) - base) / 1e3, 1),
+                                        "last_combine_end": round((max(cb.values()) - base) / 1e3, 1),
+                                        "combine_tail": round((max(cb.values()) - max(g1.values())) / 1e3, 1),
+                                        "combine_busy_per_cta": round(st.mean(
+                                            res[r]["cta_ms"]["combine"] for r in res) * 1e3, 1)}
             out["calib_halfwidth_us"] = max(round(per_rank[r]["calib"][1] / 1e3, 1) for r in res
                                             if per_rank[r]["calib"])
     if a.json:
@@ -311,6 +336,15 @@ def main():
     mean = {k: st.mean(d["cta_ms"][k] for d in res.values()) for k in keys}
     tot = sum(mean.values())
     print(" CTA mean ms: " + " ".join(f"{k}={mean[k]:.3f}({100 * mean[k] / tot:.0f}%)" for k in keys))
+    if "global_us" in out:
+        print(" global us:", out["global_us"])
+    if res:
+        bins = [d["timeline"] for d in res.values()]
+        n = min(len(b) for b in bins)
+        print(" timeline (mean over ranks, fraction of CTAs per 0.25 ms bin): bin: " + "; ".join(
+            f"{i * 0.25:.2f}: " + ",".join(f"{c[:2]}{st.mean(b[i].get(c, 0) for b in bins):.2f}"
+                                           for c in ("dispatch", "gemm0", "gemm1", "combine", "wait"))
+            for i in range(n)))
     if "dispatch_latency" in out:
         print(" dispatch latency:", out["dispatch_latency"], "start skew us:", out.get("kernel_start_skew_us"))
 
