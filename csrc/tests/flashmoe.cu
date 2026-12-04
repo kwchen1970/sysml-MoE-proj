@@ -804,12 +804,14 @@ void drive(const int argc, char** argv) {
   constexpr auto pS = arch >= 900 ? 3 : arch >= 800
     ? (mt == flashmoe::MLPMatmulType::gated ? 1 : 2)
     : 1;
-  constexpr auto bM = cuda::std::is_same_v<Element, double> ? 64 : 128;
-  static_assert(bM >= 1);
+  constexpr auto bMDefault = cuda::std::is_same_v<Element, double> ? 64 : 128;
+  // BT-FUSE-1: 64-row tiles only when 128-row tiles would be >= 50% padding (EC <= 64);
+  // bM=64 is a large loss whenever EC fills 128-row tiles (ARCH34, tile-height 815ef10).
+  const bool useBM64 = bMDefault == 128 && EC <= 64 && S % 64 == 0;
   if (H <= bK0 || H % bK0 != 0 || H < bN1 || H % bN1 != 0) {
     throw std::invalid_argument("H is invalid");
   }
-  if (S < 1 || (S > bM && S % bM != 0)) {
+  if (S < 1 || (S > bMDefault && S % bMDefault != 0 && !useBM64)) {
     throw std::invalid_argument("S is invalid for this benchmark");
   }
   if (E != 8 && E != 16 && E != 32 && E % 32 != 0) {
@@ -818,7 +820,8 @@ void drive(const int argc, char** argv) {
   // Shared-A helps mid-I k=2 sweeps; at k=6 (anchor) dual-accum is slower.
   const bool useSharedA = (mt == flashmoe::MLPMatmulType::gated && arch >= 800 && sizeof(Element) == 2
     && I < 4096 && k <= 2);
-  auto launch = [&](auto bN0C, auto pS0C, auto pS1C) {
+  auto launch = [&](auto bMC, auto bN0C, auto pS0C, auto pS1C) {
+    constexpr int bM = decltype(bMC)::value;
     constexpr int bN0 = decltype(bN0C)::value;
     constexpr int pS0 = decltype(pS0C)::value;
     constexpr int pS1 = decltype(pS1C)::value;
@@ -866,12 +869,21 @@ void drive(const int argc, char** argv) {
         break;
     }
   };
-  if (useSharedA) {
-    // EPI47: ARCH6 shared-A pS0=2 + gated default pS1; dispatch 62.5% in moe::forward.
-    launch(cute::Int<64>{}, cute::Int<2>{}, cute::Int<pS>{});
-  } else {
-    launch(cute::Int<sizeof(Element) == 2 ? 128 : 64>{}, cute::Int<pS>{}, cute::Int<pS>{});
+  auto launchBM = [&](auto bMC) {
+    if (useSharedA) {
+      // EPI47: ARCH6 shared-A pS0=2 + gated default pS1; dispatch 62.5% in moe::forward.
+      launch(bMC, cute::Int<64>{}, cute::Int<2>{}, cute::Int<pS>{});
+    } else {
+      launch(bMC, cute::Int<sizeof(Element) == 2 ? 128 : 64>{}, cute::Int<pS>{}, cute::Int<pS>{});
+    }
+  };
+  if constexpr (bMDefault == 128) {
+    if (useBM64) {
+      launchBM(cute::Int<64>{});
+      return;
+    }
   }
+  launchBM(cute::Int<bMDefault>{});
 }
 
 int main(const int argc, char** argv) {
