@@ -10,6 +10,9 @@
 # N = 1, 2, 4, and a few NVSHMEM/libfabric env variants at N = 4. Submitted via the broker.
 set -uo pipefail
 P=/pscratch/sd/r/rmf253/moe-exp/bt/profiler
+# shellcheck disable=SC1091
+source "$P/repo-epi/project/scripts/env.sh"
+module load libfabric/1.20.1 2>/dev/null || true
 OUT=$P/out/${SLURM_JOB_ID}
 mkdir -p "$OUT/comm"
 PT=/global/common/software/nersc9/nvshmem/3.2.5-1-25.03/bin/perftest
