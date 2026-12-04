@@ -75,7 +75,7 @@ for f in $(ls "$Q"/pending/*.req 2>/dev/null | sort); do
   out=${OUT:-$BT/$lane/out/${tag}-%j.out}
   mkdir -p "$(dirname "$out")"
   sub=$(cd "$(dirname "$SCRIPT")" && env "${envs[@]}" BT_REG_ID="$REG_ID" BT_REQ="$name" \
-        sbatch --parsable -A "$ACCOUNT" -C gpu -J "bt-${lane}-${tag}" --comment="$REG_ID" -o "$out" \
+        sbatch --parsable -A "$ACCOUNT" -C "${BT_CONSTRAINT:-gpu&hbm40g}" -J "bt-${lane}-${tag}" --comment="$REG_ID" -o "$out" \
         "${sargs[@]}" --export=ALL "$SCRIPT" 2>&1)
   rc=$?
   jid=$(tail -1 <<<"$sub" | cut -d';' -f1)

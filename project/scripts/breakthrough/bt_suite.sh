@@ -60,7 +60,7 @@ if [[ -z ${CASES:-} ]]; then
   esac
 fi
 
-echo "META job=${SLURM_JOB_ID:-} reg=${BT_REG_ID:-} nnodes=$NNODES rounds=$ROUNDS variants=${NAMES[*]} host=$(hostname)"
+echo "META job=${SLURM_JOB_ID:-} reg=${BT_REG_ID:-} nnodes=$NNODES rounds=$ROUNDS variants=${NAMES[*]} host=$(hostname) nodelist=${SLURM_JOB_NODELIST:-} hbm=$(scontrol show node "$(hostname)" 2>/dev/null | grep -o "hbm[0-9]*g" | head -1)"
 for n in "${NAMES[@]}"; do echo "META bin $n=${BIN[$n]} mn=${BIN_MN[$n]:-${BIN[$n]}}"; done
 echo "META cases=$(echo $CASES)"
 [[ -s $ROWS ]] || echo "kind,variant,round,case,ngpu,S,H,I,E,k,warmup,runs,lat_mean_ms,lat_max_ms,err_max,nranks" > "$ROWS"
