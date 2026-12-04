@@ -830,7 +830,10 @@ void drive(const int argc, char** argv) {
     }
     switch (E) {
       case 8:
-        if (k > 1) {
+        if (k == 2) {
+          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::pair, act, mt,
+          flashmoe::GateReductionLevel::singleBlock, 8>(opts);
+        } else if (k > 1) {
           kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::plural, act, mt,
           flashmoe::GateReductionLevel::singleBlock, 8>(opts);
         } else {
@@ -839,7 +842,10 @@ void drive(const int argc, char** argv) {
         }
         break;
       case 16:
-        if (k > 1) {
+        if (k == 2) {
+          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::pair, act, mt,
+          flashmoe::GateReductionLevel::singleBlock, 16>(opts);
+        } else if (k > 1) {
           kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::plural, act, mt,
           flashmoe::GateReductionLevel::singleBlock, 16>(opts);
         } else {
@@ -848,7 +854,10 @@ void drive(const int argc, char** argv) {
         }
         break;
       case 32:
-        if (k > 1) {
+        if (k == 2) {
+          kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::pair, act, mt,
+          flashmoe::GateReductionLevel::singleBlock, 32>(opts);
+        } else if (k > 1) {
           kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::plural, act, mt,
           flashmoe::GateReductionLevel::singleBlock, 32>(opts);
         } else {

@@ -252,7 +252,8 @@ namespace flashmoe::moe
     (flashWorkspace, kArgs.S, kArgs.H, kArgs.I, roundEC, kArgs.flagColStride, tilesN0, tilesN1,
       expertUp, expertUpV,  biasUp, biasUpV,
       static_cast<AccumType>(kArgs.swishAlpha), static_cast<AccumType>(kArgs.swishBeta),
-      expertDown, biasDown, ctx.tokenIndices, moeOut, producerBM,
+      expertDown, biasDown, ctx.tokenIndices, moeOut,
+      reinterpret_cast<DataType*>(ctx.scratchOut), producerBM,
       ctx.consumerCombineBitMap, static_cast<uint>(kArgs.E), static_cast<uint>(ecTilesM),
       static_cast<uint>(ctx.world), stateNumber, symHeap, pA);
     __syncthreads();
@@ -263,6 +264,25 @@ namespace flashmoe::moe
     FLASHMOE_TRACE_FINISH();
   }
 
+  // moeOut += scratch (CombineMode::pair): the rank-1 expert contribution of every token.
+  template <typename Element>
+  __global__ void pairReduce(Element* __restrict__ out, const Element* __restrict__ scratch, const size_t nVec) {
+    constexpr int vw = 16 / sizeof(Element);
+    const auto i = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < nVec) {
+      auto* o = reinterpret_cast<uint4*>(out) + i;
+      uint4 a = *o;
+      const uint4 b = reinterpret_cast<const uint4*>(scratch)[i];
+      auto* pa = reinterpret_cast<Element*>(&a);
+      const auto* pb = reinterpret_cast<const Element*>(&b);
+      #pragma unroll
+      for (int j = 0; j < vw; ++j) {
+        pa[j] = static_cast<Element>(static_cast<float>(pa[j]) + static_cast<float>(pb[j]));
+      }
+      *o = a;
+    }
+  }
+
   template <
     typename Config,
     Topology topo,
@@ -270,10 +290,20 @@ namespace flashmoe::moe
   >
   __host__ __forceinline__
   void forwardHost(const KernelArgs& kArgs, const Context& ctx, cudaStream_t stream) {
-    if constexpr (Config::CM::value == CombineMode::plural) {
+    if constexpr (Config::CM::value == CombineMode::plural || Config::CM::value == CombineMode::pair) {
       cudaMemsetAsync(kArgs.moeOut, 0, sizeof(typename Config::DType) * kArgs.S * static_cast<size_t>(kArgs.H), stream);
     }
+    if constexpr (Config::CM::value == CombineMode::pair) {
+      cudaMemsetAsync(ctx.scratchOut, 0, sizeof(typename Config::DType) * kArgs.S * static_cast<size_t>(kArgs.H), stream);
+    }
     forward<Config, a, topo><<<ctx.blocks, Config::Threads::value, ctx.smemSize, stream>>>(kArgs, ctx);
+    if constexpr (Config::CM::value == CombineMode::pair) {
+      using DT = typename Config::DType;
+      constexpr int vw = 16 / sizeof(DT);
+      const size_t nVec = (static_cast<size_t>(kArgs.S) * kArgs.H) / vw;
+      pairReduce<DT><<<static_cast<uint>((nVec + 255) / 256), 256, 0, stream>>>(
+        reinterpret_cast<DT*>(kArgs.moeOut), reinterpret_cast<const DT*>(ctx.scratchOut), nVec);
+    }
   }
 }
 #endif //FLASHMOE_MOE_CUH

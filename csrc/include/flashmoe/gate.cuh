@@ -552,6 +552,9 @@ namespace flashmoe::gate
         myIndices[i] = startIndices[i] + myIndices[i] - 1;
       }
       // TODO emit topk_weights and topk_ids
+      // slot ranks live right after the [E, roundEC] TPS table (CombineMode::pair consumes them)
+      auto* __restrict__ slotRanks = reinterpret_cast<uint8_t*>(kArgs.tokenIds + static_cast<size_t>(kArgs.E) * kArgs.roundEC);
+      uint8_t rank = 0;
       #pragma unroll
       for (int i = 0; i < bN; ++i) {
         if (rTK[i] && myIndices[i] < kArgs.EC) {
@@ -559,7 +562,9 @@ namespace flashmoe::gate
             bM * cute::get<0>(tileCoord) + threadIdx.x,
             fdividef(reginald[i], mCw)
           };
+          slotRanks[static_cast<size_t>(i) * kArgs.roundEC + myIndices[i]] = rank;
         }
+        rank += rTK[i] ? 1 : 0;
       }
     }
   };

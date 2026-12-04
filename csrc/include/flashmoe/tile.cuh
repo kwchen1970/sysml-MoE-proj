@@ -99,7 +99,8 @@ namespace flashmoe
 {
   enum class CombineMode {
     single, // top k = 1
-    plural // top k > 1
+    plural, // top k > 1
+    pair // top k == 2, singleBlock gate: rank-0 slot -> moeOut, rank-1 slot -> scratch, no atomics
   };
   enum class MLPMatmulType {
     gated = 0,

@@ -263,9 +263,10 @@ namespace flashmoe::processor
              const Element* __restrict__ const& biasDown, // [num_local_experts, H]
              const TPS* __restrict__ const& tokenIndices, // [E, roundEC]
              Element* __restrict__ const& moeOutput,
+             Element* __restrict__ const& moeOutput2, // CombineMode::pair scratch, else unused
              const PBM& producerBitMap,
              BitSet* __restrict__ const& consumerCombineBitMap, // ARCH5 sense flips
-             const uint& /*E*/,
+             const uint& E,
              const uint& ecTilesM,
              const uint& world, // ARCH6 fuse is 1-GPU-only; multi-GPU needs paper combine path
              const uint8_t& stateNumber,
@@ -392,8 +393,10 @@ namespace flashmoe::processor
             const auto* __restrict__ tokenIds = tokenIndices
               + (static_cast<size_t>(task.expertIdx()) * roundEC + tokenBatchStart);
             const auto tileCoord = cute::make_coord(cute::_0{}, nCoord);
+            const auto* __restrict__ slotRank = reinterpret_cast<const uint8_t*>(tokenIndices + static_cast<size_t>(E) * roundEC)
+              + (static_cast<size_t>(task.expertIdx()) * roundEC + tokenBatchStart);
             combine<bM, bN, Arch, threads, combineMode, true>(S, H, workspace, tokenIds, moeOutput,
-              static_cast<const Element*>(nullptr), task.tileSize(), tileCoord);
+              static_cast<const Element*>(nullptr), task.tileSize(), tileCoord, slotRank, moeOutput2);
             if (!threadIdx.x) {
               const auto prevBit = producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, nCoord);
               const auto producerBit = static_cast<uint8_t>(prevBit == 0 ? 1 : 0);
@@ -458,8 +461,10 @@ namespace flashmoe::processor
           constexpr int Arch = TileGEMM1::TileArch::value;
           // tIds has shape [E, roundEC] with a row-major layout
           const auto* __restrict__ tokenIds = tokenIndices + (task.expertIdx() * roundEC + task.tokenBatchStart());
+          const auto* __restrict__ slotRank = reinterpret_cast<const uint8_t*>(tokenIndices + static_cast<size_t>(E) * roundEC)
+            + (static_cast<size_t>(task.expertIdx()) * roundEC + task.tokenBatchStart());
           combine<bM, bN, Arch, threads, combineMode>(S, H, workspace, tokenIds, moeOutput, tokens, task.tileSize(),
-          tileCoord);
+          tileCoord, slotRank, moeOutput2);
         }
         break;
         }

@@ -42,11 +42,14 @@ namespace flashmoe
                const TPS* __restrict__ const& tokenIndices, // [bM]
                Element* __restrict__ const& moeOutput, // [S, H] in local HBM
                const Element* __restrict__ const& tokens, // [bM, H] in local HBM (unused if SkipGmemLoad)
-               const uint& tileSize, const TileCoord& tileCoord) {
+               const uint& tileSize, const TileCoord& tileCoord,
+               const uint8_t* __restrict__ const& slotRank = nullptr, // [bM]: pair mode only
+               Element* __restrict__ const& moeOutput2 = nullptr) { // [S, H]: pair mode only
     static_assert(cute::rank_v<TileCoord> == 2);
     static_assert(decltype(cute::get<0>(tileCoord))::value == 0);
     static_assert(cArr == cublasdx::row_major);
     __shared__ TPS stIds[bM];
+    __shared__ uint8_t stRank[c == CombineMode::pair ? bM : 1];
     using SCS = cuda::std::conditional_t<cArr == cublasdx::row_major, cute::Stride<cute::Int<bN>, cute::_1>,
                                          cute::Stride<cute::_1, cute::Int<bM>>>;
     using SCL = cute::Layout<cute::Shape<cute::Int<bM>, cute::Int<bN>>, SCS>;
@@ -54,6 +57,9 @@ namespace flashmoe
                                 SCL{});
     for (int i = threadIdx.x; i < bM; i += threads) {
       stIds[i] = tokenIndices[i];
+      if constexpr (c == CombineMode::pair) {
+        stRank[i] = slotRank[i];
+      }
     }
     if constexpr (!SkipGmemLoad) {
       const auto gC = tile::get<bM, bN, cArr>(tokens, bM, H, tileCoord);
@@ -116,6 +122,52 @@ namespace flashmoe
           // smem -> gmem.
           if (idx < actualElems) {
             tC(tokenIdx, colIdx) = vsC(rowIdx, colIdx);
+          }
+        }
+      }
+    }
+    else if constexpr (c == CombineMode::pair) {
+      // k == 2: every (token, column) is written by exactly one rank-0 and one rank-1 slot, so plain
+      // vector stores replace the bf16x2 CAS loop. moeOutput2 is summed into moeOutput after the kernel.
+      using VTD = VectorTypeDescriptor<typename RawType<Element>::type, ElementAlignment<Element, bN>>;
+      using VT = VTD::VectorType;
+      static_assert(cuda::std::is_trivially_copyable_v<VT>);
+      constexpr auto vw = VTD::VectorWidth::value;
+      constexpr auto vbN = bN / vw;
+      constexpr auto nElems = vbN * bM;
+      const auto actualElems = tileSize * vbN;
+      constexpr auto elemsPerThread = nElems / threads;
+      static_assert(nElems % threads == 0);
+      const auto vH = H / vw;
+      auto mC0 = cute::make_tensor(cute::make_gmem_ptr(reinterpret_cast<VT*>(moeOutput)),
+                                   cute::make_layout(cute::make_shape(S, vH), cute::LayoutRight{}));
+      auto mC1 = cute::make_tensor(cute::make_gmem_ptr(reinterpret_cast<VT*>(moeOutput2)),
+                                   cute::make_layout(cute::make_shape(S, vH), cute::LayoutRight{}));
+      auto tC0 = cute::local_tile(mC0, cute::make_shape(S, cute::Int<vbN>{}), tileCoord);
+      auto tC1 = cute::local_tile(mC1, cute::make_shape(S, cute::Int<vbN>{}), tileCoord);
+      using VSL = cute::Layout<cute::Shape<cute::Int<bM>, cute::Int<vbN>>,
+                               cute::Stride<cute::Int<vbN>, cute::_1>>;
+      const auto vsC = cute::make_tensor(cute::make_smem_ptr(static_cast<const VT*>(workspace)), VSL{});
+      #pragma unroll
+      for (int i = 0; i < elemsPerThread; ++i) {
+        const auto idx = threadIdx.x + i * threads;
+        if (idx < actualElems) {
+          const auto rowIdx = idx / vbN;
+          const auto colIdx = idx % vbN;
+          const auto ids = stIds[rowIdx];
+          const VT in = vsC(rowIdx, colIdx);
+          VT outV;
+          const auto* __restrict__ pi = reinterpret_cast<const Element*>(&in);
+          auto* __restrict__ po = reinterpret_cast<Element*>(&outV);
+          #pragma unroll
+          for (int j = 0; j < vw; ++j) {
+            po[j] = static_cast<Element>(static_cast<float>(pi[j]) * ids.probability);
+          }
+          if (stRank[rowIdx] == 0) {
+            tC0(ids.tokenIdx, colIdx) = outV;
+          }
+          else {
+            tC1(ids.tokenIdx, colIdx) = outV;
           }
         }
       }

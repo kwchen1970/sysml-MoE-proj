@@ -303,7 +303,9 @@ namespace flashmoe {
     CHECK_CUDA(cudaMallocAsync(&lxi, sizeof(LXI) * args.numLocalExperts, stream));
 
     TPS *tps = nullptr;
-    CHECK_CUDA(cudaMallocAsync(&tps, sizeof(TPS) * args.numExperts * roundEC, stream));
+    CHECK_CUDA(cudaMallocAsync(&tps, (sizeof(TPS) + sizeof(uint8_t)) * args.numExperts * roundEC, stream));
+    cuda::std::byte* scratchOut = nullptr;
+    CHECK_CUDA(cudaMallocAsync(&scratchOut, args.elementBytes * args.sequenceLength * static_cast<size_t>(args.tokenDim), stream));
 
     TQSignal *tqs = nullptr;
     CHECK_CUDA(cudaMallocAsync(&tqs, sizeof(TQSignal) * processors, stream));
@@ -353,6 +355,7 @@ namespace flashmoe {
       .tileSync = tileSync,
       .statusQueue = statusQ,
       .tokenIndices = tps,
+      .scratchOut = scratchOut,
       .stateNumbers = stateNumbers,
       .processors_v = cuda::fast_mod_div(processors),
       .blocks = args.blocks,
@@ -399,7 +402,8 @@ namespace flashmoe {
     bytes += sizeof(PLI) * args.epWorld;
     bytes += sizeof(ELI) * args.numExperts;
     bytes += sizeof(LXI) * args.numLocalExperts;
-    bytes += sizeof(TPS) * args.numExperts * roundEC;
+    bytes += (sizeof(TPS) + sizeof(uint8_t)) * args.numExperts * roundEC;
+    bytes += args.elementBytes * args.sequenceLength * static_cast<size_t>(args.tokenDim);
     bytes += sizeof(TQSignal) * processors;
     bytes += sizeof(uint) * args.numExperts;
     bytes += sizeof(uint) * args.epWorld * args.numLocalExperts * ecTilesM;
@@ -462,6 +466,7 @@ namespace flashmoe {
     CHECK_CUDA(cudaFreeAsync(ctx.consumerCombineBitMap, stream));
     CHECK_CUDA(cudaFreeAsync(ctx.producerCombineBitMap, stream));
     CHECK_CUDA(cudaFreeAsync(ctx.tokenIndices, stream));
+    CHECK_CUDA(cudaFreeAsync(ctx.scratchOut, stream));
     CHECK_CUDA(cudaFreeAsync(ctx.tqs, stream));
     CHECK_CUDA(cudaFreeAsync(ctx.dispatchSync, stream));
     CHECK_CUDA(cudaFreeAsync(ctx.gTqHeads, stream));

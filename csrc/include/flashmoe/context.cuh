@@ -31,7 +31,8 @@ namespace flashmoe {
     uint *const gTqHeads = nullptr; // [world, num_local_experts, ecTilesM] = tiles(S)
     uint *const tileSync = nullptr; // [world, num_local_experts, ecTilesM] = tiles(S)
     uint *const statusQueue = nullptr; // [processors]
-    TPS *const tokenIndices = nullptr; // [E, roundEC]
+    TPS *const tokenIndices = nullptr; // [E, roundEC], followed by [E, roundEC] uint8 slot ranks
+    cuda::std::byte *const scratchOut = nullptr; // CombineMode::pair: [S, H] rank-1 contributions
     uint8_t* const stateNumbers = nullptr; // [processorCTAs]
     const cuda::fast_mod_div<uint> processors_v;
     const uint blocks = 0;
