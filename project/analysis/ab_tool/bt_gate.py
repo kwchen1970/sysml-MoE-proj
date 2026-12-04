@@ -15,6 +15,7 @@ Verdicts
   MARGINAL          correct and geo vs keep > 1.0 but fails one of the KEEP conditions
   NO_KEEP           otherwise
   NOISE             --tier AA: cand and keep are the same binary; reports the per-case band
+  BASELINE          --tier BASE: keep (or EPI47F) vs PAPER re-measurement, no keep decision
 
 Noise band per case: --noise CSV (case,band_pct from the A/A runs) when present, else
 2*sqrt(se_c^2 + se_k^2) with se = 1.2533*CV/sqrt(n) (standard error of a median).
@@ -104,7 +105,7 @@ def main() -> int:
     ap.add_argument("--cand", required=True)
     ap.add_argument("--keep", default="EPI47F")
     ap.add_argument("--paper", default="PAPER")
-    ap.add_argument("--tier", default="T1", choices=["T0", "T1", "T2", "T2C", "AA", "PROF"])
+    ap.add_argument("--tier", default="T1", choices=["T0", "T1", "T2", "T2C", "AA", "PROF", "BASE"])
     ap.add_argument("--reg", default="")
     ap.add_argument("--lane", default="")
     ap.add_argument("--jobs", default="")
@@ -172,6 +173,8 @@ def main() -> int:
     correct = not cand_fail and not err_viol and any(v == a.cand for v, _ in st)
     if a.tier == "AA":
         verdict = "NOISE"
+    elif a.tier == "BASE":
+        verdict = "BASELINE" if correct else "FAIL_CORRECTNESS"
     elif not correct:
         verdict = "FAIL_CORRECTNESS"
     elif a.tier in ("T0", "PROF"):
@@ -245,7 +248,7 @@ def main() -> int:
         now = datetime.now().strftime("%Y-%m-%d %H:%M")
         label = a.label or a.cand
         with a.results.open("a", newline="") as f:
-            w = csv.writer(f)
+            w = csv.writer(f, lineterminator="\n")
             if new:
                 w.writerow(RESULTS_HEADER)
             common = [now, a.reg, a.lane, label, a.tier, a.jobs]

@@ -85,7 +85,7 @@ def gate(inputs, key, cand, tier, req, jobs, keep=None, paper="PAPER", label=Non
     if r.returncode != 0:
         return out, f"gate error: {r.stderr.strip()[-300:]}"
     s = json.loads((out / "summary.json").read_text())
-    if tier in ("T2", "T2C") and VENV_PY.exists():
+    if tier in ("T2", "T2C", "BASE") and VENV_PY.exists():
         subprocess.run([str(VENV_PY), str(HERE / "bt_plot.py"), str(out), "--name", key.replace("/", "_"),
                         "--outdir", str(MEDIA)], capture_output=True, text=True)
     g = lambda x: f"{x:.4f}" if isinstance(x, float) and x == x else str(x)
@@ -123,7 +123,7 @@ def main() -> int:
                     _, m = gate([rows], f"{key}_{a}", a, "AA", req, jid, keep=b, results=False)
                     msgs.append(f"{a}vs{b}: {m}")
             if "EPI47F" in vs and "PAPER" in vs:
-                _, m = gate([rows], f"{key}_base", "EPI47F", "T2", req, jid, keep="EPI47F", label="EPI47F-base")
+                _, m = gate([rows], f"{key}_base", "EPI47F", "BASE", req, jid, keep="EPI47F", label="EPI47F-base")
                 msgs.append(f"base: {m}")
             msg = " || ".join(msgs)
         else:
@@ -146,8 +146,10 @@ def main() -> int:
             cand = "CAND" if "CAND" in vs else ("EPI47F" if req.get("CAND") == "EPI47F" else req.get("CAND", "CAND"))
             tier = gkey.rsplit("|", 1)[1]
             key = gkey.split("|")[0].replace("/", "_") + ("_confirm" if tier == "T2C" else "")
-            _, msg = gate(rows, key, cand, tier, req, jobs,
-                          keep="EPI47F" if cand == "EPI47F" else None)
+            if cand == "EPI47F":
+                _, msg = gate(rows, key, cand, "BASE", req, jobs, keep="EPI47F")
+            else:
+                _, msg = gate(rows, key, cand, tier, req, jobs)
         for name, _ in items:
             gated[name] = msg
         print(f"{gkey} jobs={jobs}: {msg}")
