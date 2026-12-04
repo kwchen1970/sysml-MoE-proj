@@ -137,7 +137,12 @@ namespace flashmoe::dedup {
         symHeap.advanceOffset<0, 1>(static_cast<size_t>(sourceRank), lI.expertLocalIdx));
       const uint32_t* __restrict__ refs = meta + 2 * epn + static_cast<size_t>(eNode) * roundEC;
       const int chunks = (cnt + RB - 1) / RB;
-      for (int c = f; c < chunks; c += dd.G) {
+      // large experts: all G CTAs cooperate; small experts: a single owner CTA copies the whole slab
+      const bool coop = chunks >= dd.G;
+      if (!coop && (eNode % dd.G) != f) {
+        continue;
+      }
+      for (int c = coop ? f : 0; c < chunks; c += coop ? dd.G : 1) {
         const int j0 = c * RB;
         uint4 buf[RB][2];
         #pragma unroll
@@ -174,9 +179,11 @@ namespace flashmoe::dedup {
       if (!threadIdx.x) {
         __threadfence_system();
         cuda::atomic_ref<uint32_t, cuda::thread_scope_device> cntr{dd.fwdCnt[static_cast<size_t>(rn) * epn + eNode]};
-        const uint32_t prev = cntr.fetch_add(1U, cuda::memory_order_acq_rel);
+        const uint32_t prev = coop ? cntr.fetch_add(1U, cuda::memory_order_acq_rel) : dd.G - 1U;
         if (prev + 1 == dd.G) {
-          cntr.store(0U, cuda::memory_order_relaxed);
+          if (coop) {
+            cntr.store(0U, cuda::memory_order_relaxed);
+          }
           const int firstExpert = (e / nLx) * nLx - dd.myNode * epn;
           uint32_t tiles = 0;
           for (int x = 0; x < nLx; ++x) {
