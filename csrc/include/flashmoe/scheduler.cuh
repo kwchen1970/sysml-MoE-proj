@@ -308,9 +308,13 @@ namespace flashmoe::scheduler
   // Issue at most one wave of free CTAs, preferring two experts whose weights
   // fit together in L2. Global (GEMM1) queues are consumed only when this
   // wave actually takes them, so a deferred queue stays visible.
+  // remoteFirst (MIXED only): queues whose front task belongs to an inter-node peer take
+  // free CTAs before the L2-affinity budgets, GEMM1 before GEMM0, so their return puts
+  // leave as early as possible. Those results are the only ones that cross the slow link.
   template <
     unsigned int subscribers,
-    int processor_state_size
+    int processor_state_size,
+    bool remoteFirst = false
   >
   __device__ __forceinline__
   void runAffinity(cutlass::Array<TQState, (subscribers / SCHEDULER_COUNT) + QUEUE_STATE_SIZE>& tqState,
@@ -348,6 +352,8 @@ namespace flashmoe::scheduler
     __shared__ unsigned affLaneCold[32];
     __shared__ unsigned affHotBudget[32];
     __shared__ unsigned affColdBudget[32];
+    __shared__ unsigned affLaneRemote[32];
+    __shared__ unsigned affRemoteBudget[32];
 
     unsigned sticky0 = kNoExpert;
     unsigned sticky1 = kNoExpert;
@@ -356,10 +362,12 @@ namespace flashmoe::scheduler
     while (scheduled < tTB) {
       LocalQueue local[kLocal];
       unsigned take[kLocal];
+      bool remote[kLocal];
       #pragma unroll
       for (int i = 0; i < kLocal; ++i) {
         local[i] = LocalQueue{kNoExpert, 0u, false};
         take[i] = 0u;
+        remote[i] = false;
         tqState[i].tasks = 0u;
       }
       #pragma unroll
@@ -371,6 +379,9 @@ namespace flashmoe::scheduler
           const uint tid = i * schedulerCount + threadIdx.x;
           const uint index = DQ::next<DQType::stride, subCount>(tid, tqState[i].tQTail);
           local[i] = LocalQueue{static_cast<unsigned>(tQ[index].localExpertIdx()), pending, false};
+          if constexpr (remoteFirst) {
+            remote[i] = tQ[index].isPeerRemote();
+          }
         }
       }
 
@@ -389,10 +400,65 @@ namespace flashmoe::scheduler
           if (tasks) {
             const unsigned group = qIdx / ecTilesM;
             expert = group % nLx;
+            if constexpr (remoteFirst) {
+              remote[sL + pJ] = tQ[sO + qIdx * tilesN1].isPeerRemote();
+            }
           }
         }
         local[sL + pJ] = LocalQueue{expert, tasks, true};
         tqState[sL + pJ].tQTail = 0u;
+      }
+
+      unsigned remoteTaken = 0u;
+      unsigned remoteTake[kLocal];
+      #pragma unroll
+      for (int i = 0; i < kLocal; ++i) {
+        remoteTake[i] = 0u;
+      }
+      if constexpr (remoteFirst) {
+        unsigned laneRemote = 0u;
+        #pragma unroll
+        for (int i = 0; i < kLocal; ++i) {
+          if (remote[i]) {
+            laneRemote += local[i].tasks;
+          }
+        }
+        affLaneRemote[threadIdx.x] = laneRemote;
+        __syncwarp();
+        if (threadIdx.x == 0) {
+          clampToSlots(affLaneRemote, schedulerCount, processorTally == 0 ? processors : processorTally,
+                       affRemoteBudget);
+        }
+        __syncwarp();
+        unsigned budget = affRemoteBudget[threadIdx.x];
+        #pragma unroll
+        for (int pass = 0; pass < 2; ++pass) {
+          #pragma unroll
+          for (int i = 0; i < kLocal; ++i) {
+            if (!remote[i] || !local[i].tasks || !budget || local[i].globalQueue != (pass == 0)) {
+              continue;
+            }
+            // global queues are one-shot heads: take them whole
+            const unsigned t = local[i].globalQueue ? local[i].tasks : umin(budget, local[i].tasks);
+            remoteTake[i] = t;
+            budget = budget > t ? budget - t : 0u;
+          }
+        }
+        unsigned laneTaken = 0u;
+        #pragma unroll
+        for (int i = 0; i < kLocal; ++i) {
+          laneTaken += remoteTake[i];
+        }
+        remoteTaken = __reduce_add_sync(0xffffffff, laneTaken);
+      }
+      // Affinity below sees only what remote-first left behind.
+      LocalQueue rest[kLocal];
+      #pragma unroll
+      for (int i = 0; i < kLocal; ++i) {
+        rest[i] = local[i];
+        if (remoteTake[i]) {
+          rest[i].tasks = local[i].globalQueue ? 0u : local[i].tasks - remoteTake[i];
+        }
       }
 
       if (threadIdx.x == 0) {
@@ -403,8 +469,8 @@ namespace flashmoe::scheduler
       __syncwarp();
       #pragma unroll
       for (int i = 0; i < kLocal; ++i) {
-        if (local[i].tasks && local[i].expert < nLx) {
-          atomicAdd(affHist + local[i].expert, local[i].tasks);
+        if (rest[i].tasks && rest[i].expert < nLx) {
+          atomicAdd(affHist + rest[i].expert, rest[i].tasks);
         }
       }
       __syncwarp();
@@ -412,7 +478,8 @@ namespace flashmoe::scheduler
         unsigned hot0 = kNoExpert;
         unsigned hot1 = kNoExpert;
         chooseHotExperts(affHist, nLx, sticky0, sticky1, hot0, hot1);
-        const unsigned slotsNow = processorTally == 0 ? processors : processorTally;
+        const unsigned freeNow = processorTally == 0 ? processors : processorTally;
+        const unsigned slotsNow = freeNow > remoteTaken ? freeNow - remoteTaken : 0u;
         narrowToLongPole(affHist, hot0, hot1, slotsNow);
         affChoice[0] = hot0;
         affChoice[1] = hot1;
@@ -424,19 +491,20 @@ namespace flashmoe::scheduler
       unsigned coldLocal = 0u;
       #pragma unroll
       for (int i = 0; i < kLocal; ++i) {
-        if (!local[i].tasks) {
+        if (!rest[i].tasks) {
           continue;
         }
-        if (isHotExpert(local[i].expert, hot0, hot1)) {
-          hotLocal += local[i].tasks;
+        if (isHotExpert(rest[i].expert, hot0, hot1)) {
+          hotLocal += rest[i].tasks;
         } else {
-          coldLocal += local[i].tasks;
+          coldLocal += rest[i].tasks;
         }
       }
       affLaneHot[threadIdx.x] = hotLocal;
       affLaneCold[threadIdx.x] = coldLocal;
       __syncwarp();
-      const unsigned slots = processorTally == 0 ? processors : processorTally;
+      const unsigned freeSlots = processorTally == 0 ? processors : processorTally;
+      const unsigned slots = freeSlots > remoteTaken ? freeSlots - remoteTaken : 0u;
       if (threadIdx.x == 0) {
         unsigned hotTotal = 0u;
         for (unsigned e = 0; e < nLx; ++e) {
@@ -450,8 +518,12 @@ namespace flashmoe::scheduler
         clampToSlots(affLaneCold, schedulerCount, coldSlots, affColdBudget);
       }
       __syncwarp();
-      assignQueues(local, static_cast<unsigned>(kLocal), hot0, hot1,
+      assignQueues(rest, static_cast<unsigned>(kLocal), hot0, hot1,
                    affHotBudget[threadIdx.x], affColdBudget[threadIdx.x], take);
+      #pragma unroll
+      for (int i = 0; i < kLocal; ++i) {
+        take[i] += remoteTake[i];
+      }
 
       bool dirty = false;
       #pragma unroll
@@ -499,7 +571,8 @@ namespace flashmoe::scheduler
 
   template <
     unsigned int subscribers,
-    int processor_state_size = PROCESSOR_STATE_SIZE
+    int processor_state_size = PROCESSOR_STATE_SIZE,
+    bool remoteFirst = false
   >
   __device__ __forceinline__
   void start(uint* __restrict__ const& interruptScratch,
@@ -546,7 +619,7 @@ namespace flashmoe::scheduler
     bool ranAffinity = false;
     if constexpr ((sL + dQL) <= 24) {
       if (tQ != nullptr && nLx > 0 && nLx <= 256 && ecTilesM > 0) {
-        runAffinity<subscribers, processor_state_size>(
+        runAffinity<subscribers, processor_state_size, remoteFirst>(
           tqState, processors, processors_v, tilesN1, sO, gtQCL, bitSet, tQHeads, gtQHeads,
           taskBound, rQ, sQ, pDB, tQ, nLx, ecTilesM, dT, gRQIdx, processorTally, scheduled, tTB);
         ranAffinity = true;
