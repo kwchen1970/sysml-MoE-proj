@@ -818,7 +818,16 @@ void drive(const int argc, char** argv) {
     throw std::invalid_argument("E must be 8, 16, 32, or a multiple of 32 for this benchmark");
   }
   // Shared-A helps mid-I k=2 sweeps; at k=6 (anchor) dual-accum is slower.
-  const bool useSharedA = (mt == flashmoe::MLPMatmulType::gated && arch >= 800 && sizeof(Element) == 2
+  // BT-FUSE-7 (BT-PROF-7 A4): shared-A (bN0=64) loses 2-4% to bN0=128/pS=2/2 once a local expert sees >= 512
+  // rows (wire/L2-bound large S). FLASHMOE_F7 bits: 1 = only multi-node steps, 2 = any world, 4 = plural combine
+  // on multi-node steps. Perf heuristics only; every selection is functionally identical.
+  const char* f7Env = std::getenv("FLASHMOE_F7");
+  const unsigned f7 = f7Env ? static_cast<unsigned>(std::strtoul(f7Env, nullptr, 10)) : 0u;
+  const char* stepNodes = std::getenv("SLURM_STEP_NUM_NODES");
+  const bool multiNode = stepNodes != nullptr && std::atoi(stepNodes) > 1;
+  const bool nonSharedA = k <= 2 && E <= 32 && EC >= 512 && ((f7 & 2u) || ((f7 & 1u) && multiNode));
+  const bool pairOk = !((f7 & 4u) && multiNode);
+  const bool useSharedA = !nonSharedA && (mt == flashmoe::MLPMatmulType::gated && arch >= 800 && sizeof(Element) == 2
     && I < 4096 && k <= 2);
   auto launch = [&](auto bMC, auto bN0C, auto pS0C, auto pS1C) {
     constexpr int bM = decltype(bMC)::value;
@@ -830,7 +839,7 @@ void drive(const int argc, char** argv) {
     }
     switch (E) {
       case 8:
-        if (k == 2) {
+        if (k == 2 && pairOk) {
           kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::pair, act, mt,
           flashmoe::GateReductionLevel::singleBlock, 8>(opts);
         } else if (k > 1) {
@@ -842,7 +851,7 @@ void drive(const int argc, char** argv) {
         }
         break;
       case 16:
-        if (k == 2) {
+        if (k == 2 && pairOk) {
           kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::pair, act, mt,
           flashmoe::GateReductionLevel::singleBlock, 16>(opts);
         } else if (k > 1) {
@@ -854,7 +863,7 @@ void drive(const int argc, char** argv) {
         }
         break;
       case 32:
-        if (k == 2) {
+        if (k == 2 && pairOk) {
           kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::pair, act, mt,
           flashmoe::GateReductionLevel::singleBlock, 32>(opts);
         } else if (k > 1) {
@@ -882,6 +891,8 @@ void drive(const int argc, char** argv) {
     if (useSharedA) {
       // EPI47: ARCH6 shared-A pS0=2 + gated default pS1; dispatch 62.5% in moe::forward.
       launch(bMC, cute::Int<64>{}, cute::Int<2>{}, cute::Int<pS>{});
+    } else if (nonSharedA) {
+      launch(bMC, cute::Int<sizeof(Element) == 2 ? 128 : 64>{}, cute::Int<2>{}, cute::Int<2>{});
     } else {
       launch(bMC, cute::Int<sizeof(Element) == 2 ? 128 : 64>{}, cute::Int<pS>{}, cute::Int<pS>{});
     }
