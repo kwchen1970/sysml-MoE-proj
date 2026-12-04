@@ -822,7 +822,7 @@ void drive(const int argc, char** argv) {
   // rows (wire/L2-bound large S). FLASHMOE_F7 bits: 1 = only multi-node steps, 2 = any world, 4 = plural combine
   // on multi-node steps. Perf heuristics only; every selection is functionally identical.
   const char* f7Env = std::getenv("FLASHMOE_F7");
-  const unsigned f7 = f7Env ? static_cast<unsigned>(std::strtoul(f7Env, nullptr, 10)) : 0u;
+  const unsigned f7 = f7Env ? static_cast<unsigned>(std::strtoul(f7Env, nullptr, 10)) : 1u;
   const char* stepNodes = std::getenv("SLURM_STEP_NUM_NODES");
   const bool multiNode = stepNodes != nullptr && std::atoi(stepNodes) > 1;
   const bool nonSharedA = k <= 2 && E <= 32 && EC >= 512 && ((f7 & 2u) || ((f7 & 1u) && multiNode));
