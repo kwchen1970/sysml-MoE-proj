@@ -81,7 +81,7 @@ for f in $(ls "$Q"/pending/*.req 2>/dev/null | sort); do
   jid=$(tail -1 <<<"$sub" | cut -d';' -f1)
   if (( rc != 0 )) || [[ ! $jid =~ ^[0-9]+$ ]]; then
     tries=$(( $(grep -c '^SUBMIT_FAIL=' "$f") + 1 ))
-    echo "SUBMIT_FAIL=$(date -Is) $(tr '\n' ' ' <<<"$sub")" >> "$f"
+    printf 'SUBMIT_FAIL=%q\n' "$(date -Is) $(tr '\n' ' ' <<<"$sub")" >> "$f"
     if grep -Eq 'QOSMax|AssocMax|Socket timed out|Unable to contact' <<<"$sub"; then
       log "deferred $name (qos/slurm busy): $(tail -1 <<<"$sub")"; continue
     fi
