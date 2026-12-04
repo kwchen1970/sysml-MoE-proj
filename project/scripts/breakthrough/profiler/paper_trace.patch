@@ -1,0 +1,428 @@
+diff --git a/csrc/include/flashmoe/dispatch.cuh b/csrc/include/flashmoe/dispatch.cuh
+index d5b8eb1..48b3542 100644
+--- a/csrc/include/flashmoe/dispatch.cuh
++++ b/csrc/include/flashmoe/dispatch.cuh
+@@ -17,6 +17,7 @@
+ #include "infra/signal.cuh"
+ #include "infra/structures.cuh"
+ #include "infra/vt.cuh"
++#include "infra/project_trace.cuh"
+ 
+ namespace flashmoe
+ {
+@@ -182,6 +183,7 @@ namespace flashmoe
+             shouldNotify = true;
+           }
+           if (shouldNotify) {
++            FLASHMOE_TRACE_MARK(dispatchIssue, expertIdx);
+             // let's finalize this transfer.
+             const auto sigPayload = SignalPayload<PacketStage::initial>{
+               routedTokens,
+@@ -208,6 +210,7 @@ namespace flashmoe
+         }
+       }
+       else if (isLeader) {
++        FLASHMOE_TRACE_MARK(dispatchIssue, expertIdx);
+         // single thread sends a noop control message to unblock the remote peer
+         // Pack payload into a single signal word
+         const auto sigPayload = SignalPayload<PacketStage::initial>{
+diff --git a/csrc/include/flashmoe/infra/project_trace.cuh b/csrc/include/flashmoe/infra/project_trace.cuh
+index 868d73b..a1bb2b4 100644
+--- a/csrc/include/flashmoe/infra/project_trace.cuh
++++ b/csrc/include/flashmoe/infra/project_trace.cuh
+@@ -12,13 +12,25 @@
+ #include <cstdint>
+ namespace flashmoe::project_trace {
+ using Stamp = unsigned long long;
+-enum State : unsigned { other = 0, wait = 1, task = 2 };
++// Processor CTAs: other/wait/task/dispatch. OS CTA (thread 0 = scheduler lane 0):
++// os_setup (smem init) -> os_sched (scheduling loop) -> os_drain (interrupting
++// processors, i.e. waiting for the last tasks) -> other (teardown).
++enum State : unsigned { other = 0, wait = 1, task = 2, dispatch = 3, os_setup = 4, os_sched = 5, os_drain = 6 };
+ struct Event { Stamp begin, end; unsigned state, task_type, tile; };
+ struct Lane {
+   Stamp begin, end, last;
+   unsigned count, dropped, sm, state, task_type, tile;
+ };
+-struct Buffer { Event* events; Lane* lanes; unsigned capacity; };
++// Point marks, one slot per protocol object, written once per launch by the observing thread:
++//   arrival1[world*nLx]          subscriber saw dispatch packet (peer, local expert)
++//   arrival2[E*ecTilesM*tilesN1] subscriber saw GEMM1 result flag (combine ready)
++//   dispatchIssue[E]             sender issued the signal/put for expert e
++//   combinePut[world*nLx*ecTilesM] GEMM1 producer issued the remote result put (syncIdx)
++enum MarkKind : unsigned { arrival1 = 0, arrival2 = 1, dispatchIssue = 2, combinePut = 3, markKinds = 4 };
++struct Buffer {
++  Event* events; Lane* lanes; unsigned capacity;
++  Stamp* marks; unsigned markOffset[markKinds + 1];
++};
+ // Used only by the C++ benchmark's optional trace build. No public API change.
+ inline __device__ Buffer active{};
+ __device__ __forceinline__ Stamp now() {
+@@ -46,6 +58,12 @@ __device__ __forceinline__ void change(unsigned state, unsigned type = 0, unsign
+   }
+   lane.last = t; lane.state = state; lane.task_type = type; lane.tile = tile;
+ }
++// Any thread; the caller guarantees a single writer per slot.
++__device__ __forceinline__ void mark(unsigned kind, unsigned idx) {
++  if (!active.marks) return;
++  const auto slot = active.markOffset[kind] + idx;
++  if (slot < active.markOffset[kind + 1]) active.marks[slot] = now();
++}
+ __device__ __forceinline__ void finish() {
+   if (threadIdx.x || !active.lanes) return;
+   change(other);
+@@ -55,10 +73,12 @@ __device__ __forceinline__ void finish() {
+ }
+ #define FLASHMOE_TRACE_BEGIN() flashmoe::project_trace::begin()
+ #define FLASHMOE_TRACE_STATE(...) flashmoe::project_trace::change(__VA_ARGS__)
++#define FLASHMOE_TRACE_MARK(kind, idx) flashmoe::project_trace::mark(flashmoe::project_trace::kind, (idx))
+ #define FLASHMOE_TRACE_FINISH() flashmoe::project_trace::finish()
+ #else
+ #define FLASHMOE_TRACE_BEGIN() ((void)0)
+ #define FLASHMOE_TRACE_STATE(...) ((void)0)
++#define FLASHMOE_TRACE_MARK(kind, idx) ((void)0)
+ #define FLASHMOE_TRACE_FINISH() ((void)0)
+ #endif
+ #endif
+diff --git a/csrc/include/flashmoe/moe.cuh b/csrc/include/flashmoe/moe.cuh
+index ad6ca95..29d73fa 100644
+--- a/csrc/include/flashmoe/moe.cuh
++++ b/csrc/include/flashmoe/moe.cuh
+@@ -203,9 +203,11 @@ namespace flashmoe::moe
+     const auto stateNumber = ctx.stateNumbers[blockIdx.x];
+     if (blockIdx.x < dispatchBlocks) {
+       // dispatch
++      FLASHMOE_TRACE_STATE(flashmoe::project_trace::dispatch);
+       dispatch<topo, Config::Threads::value, bM, bN0>(kArgs.H, kArgs.E, symHeap, kArgs.EC, roundEC,
+         ctx.epRank, ctx.world, superBlockSize, dispatchBlocks, tokens, ctx.signals, kArgs.expertCounts,
+         ctx.tokenIndices, ctx.dispatchSync, ctx.pel, flashWorkspace, stateNumber);
++      FLASHMOE_TRACE_STATE(flashmoe::project_trace::other);
+     }
+     const auto pA = processor::ProcessorArgs{
+       ctx.statusQueue + blockIdx.x,
+diff --git a/csrc/include/flashmoe/os.cuh b/csrc/include/flashmoe/os.cuh
+index 53925c8..1d729d0 100644
+--- a/csrc/include/flashmoe/os.cuh
++++ b/csrc/include/flashmoe/os.cuh
+@@ -14,6 +14,7 @@
+ #include "context.cuh"
+ #include "infra/heap.cuh"
+ #include "infra/math.cuh"
++#include "infra/project_trace.cuh"
+ #include "scheduler.cuh"
+ #include "subscriber.cuh"
+ 
+@@ -74,6 +75,7 @@ namespace flashmoe::os
+              const int& dispatchBlocks,
+              const int& E, const int& I,
+              const uint& processors) {
++    FLASHMOE_TRACE_STATE(flashmoe::project_trace::os_setup);
+     const auto stateNumber = ctx.stateNumbers[blockIdx.x];
+     // assert(processors >= dispatchBlocks)
+     const auto ecTilesM = cute::ceil_div(EC, bM);
+@@ -232,6 +234,7 @@ namespace flashmoe::os
+       schedulerBitSet[i] = BitSet{0U};
+     }
+     __syncthreads();
++    FLASHMOE_TRACE_STATE(flashmoe::project_trace::os_sched);
+     // build arguments for scheduler and subscriber
+     if (threadIdx.x / WARP_SIZE == 0) {
+       // scheduler
+@@ -253,6 +256,7 @@ namespace flashmoe::os
+       subscriber::start<topo, subscriberCount, bM, ElementC>(symHeap, args, fSbSL);
+     }
+     __syncthreads();
++    FLASHMOE_TRACE_STATE(flashmoe::project_trace::other);
+     for (uint i = threadIdx.x; i < bScL; i += threads) {
+       ctx.consumerCombineBitMap[i] = senseBitset[i];
+     }
+diff --git a/csrc/include/flashmoe/processor.cuh b/csrc/include/flashmoe/processor.cuh
+index 3ad3294..8b3e406 100644
+--- a/csrc/include/flashmoe/processor.cuh
++++ b/csrc/include/flashmoe/processor.cuh
+@@ -377,6 +377,7 @@ namespace flashmoe::processor
+                 // clear the counter as it would no longer be used in this epoch
+                 tileSync.store(0, cuda::memory_order_relaxed);
+                 const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
++                FLASHMOE_TRACE_MARK(combinePut, task.syncIdx);
+                 nvshmem_putmem_signal_nbi(task.rcData + symOffset,
+                                           task.cData[1] + symOffset,
+                                           static_cast<size_t>(task.tileSize() * H) * sizeof(Element),
+diff --git a/csrc/include/flashmoe/scheduler.cuh b/csrc/include/flashmoe/scheduler.cuh
+index deb62d3..7e969df 100644
+--- a/csrc/include/flashmoe/scheduler.cuh
++++ b/csrc/include/flashmoe/scheduler.cuh
+@@ -20,6 +20,7 @@
+ #include "infra/checks.cuh"
+ #include "infra/dq.cuh"
+ #include "infra/tq.cuh"
++#include "infra/project_trace.cuh"
+ 
+ namespace flashmoe::scheduler
+ {
+@@ -448,6 +449,7 @@ namespace flashmoe::scheduler
+       tTB = __shfl_sync(0xffffffff, tTB, 0);
+     }
+     __syncwarp();
++    FLASHMOE_TRACE_STATE(flashmoe::project_trace::os_drain);
+     // interrupt subscribers
+     #pragma unroll
+     for (uint sid = threadIdx.x; sid < (subscribers /  WARP_SIZE); sid += SCHEDULER_COUNT) {
+diff --git a/csrc/include/flashmoe/subscriber.cuh b/csrc/include/flashmoe/subscriber.cuh
+index be69ffe..0391906 100644
+--- a/csrc/include/flashmoe/subscriber.cuh
++++ b/csrc/include/flashmoe/subscriber.cuh
+@@ -18,6 +18,7 @@
+ #include "infra/signal.cuh"
+ #include "infra/structures.cuh"
+ #include "infra/task.cuh"
++#include "infra/project_trace.cuh"
+ 
+ namespace flashmoe::subscriber
+ {
+@@ -318,6 +319,7 @@ namespace flashmoe::subscriber
+         signal = __shfl_sync(0xffffffff, signal, 0);
+         const auto sigPayload = cuda::std::bit_cast<SignalPayload<PacketStage::initial>>(signal);
+         const bool expected = sigPayload.stateNumber == currentStateNumber;
++        if (laneId == 0 && expected) FLASHMOE_TRACE_MARK(arrival1, flagIdx);
+         const bool ahead = sbs::ahead(sigPayload.stateNumber, currentStateNumber);
+         pending -= (expected || ahead)? 1 : 0;
+         if (expected && sigPayload.routedTokens > 0) {
+@@ -386,6 +388,7 @@ namespace flashmoe::subscriber
+                                                   sigPayload.senseBit, args.stateNumber,
+                                                   sigPayload.stateNumber);
+               if (expected) {
++                FLASHMOE_TRACE_MARK(arrival2, flagIdx);
+                 // set visited bit
+                 sBS.set(bIdx);
+                 // flip sense bit
+@@ -420,6 +423,7 @@ namespace flashmoe::subscriber
+                                                   sigPayload.senseBit, args.stateNumber,
+                                                   sigPayload.stateNumber);
+               if (expected) {
++                FLASHMOE_TRACE_MARK(arrival2, flagIdx);
+                 sBS.set(bIdx);
+                 // flip sense bit
+                 senseBitSet.flip(bIdx);
+@@ -461,6 +465,7 @@ namespace flashmoe::subscriber
+                                                   sigPayload.senseBit, args.stateNumber,
+                                                   sigPayload.stateNumber);
+               if (expected) {
++                FLASHMOE_TRACE_MARK(arrival2, flagIdx);
+                 sBS.set(bIdx);
+                 // flip sense bit
+                 senseBitSet.flip(bIdx);
+@@ -489,6 +494,7 @@ namespace flashmoe::subscriber
+                                                   sigPayload.senseBit, args.stateNumber,
+                                                   sigPayload.stateNumber);
+               if (expected) {
++                FLASHMOE_TRACE_MARK(arrival2, flagIdx);
+                 sBS.set(bIdx);
+                 // flip sense bit
+                 senseBitSet.flip(bIdx);
+@@ -546,6 +552,7 @@ namespace flashmoe::subscriber
+                                                 sigPayload.senseBit, args.stateNumber,
+                                                 sigPayload.stateNumber);
+             if (expected) {
++              FLASHMOE_TRACE_MARK(arrival2, flagIdx);
+               sBS.set(bIdx);
+               senseBitSet.flip(bIdx);
+               const auto tokenIdx = sigPayload.batchIdx * bM;
+@@ -584,6 +591,7 @@ namespace flashmoe::subscriber
+                                                 sigPayload.senseBit, args.stateNumber,
+                                                 sigPayload.stateNumber);
+             if (expected) {
++              FLASHMOE_TRACE_MARK(arrival2, flagIdx);
+               sBS.set(bIdx);
+               senseBitSet.flip(bIdx);
+               const auto tokenIdx = sigPayload.batchIdx * bM;
+diff --git a/csrc/tests/flashmoe.cu b/csrc/tests/flashmoe.cu
+index b683b46..03b44d3 100644
+--- a/csrc/tests/flashmoe.cu
++++ b/csrc/tests/flashmoe.cu
+@@ -606,7 +606,8 @@ void kickstart(const Options& opts) {
+   const auto ep =  (1.0 - (static_cast<double>(num_matches()) / static_cast<double>(tC.TotalSize()))) * 100;
+ #if FLASHMOE_PROJECT_TRACE
+   // Reserve recording storage before warmup without enabling recording.
+-  flashmoe::project_trace::Capture capture(blocks, epRank, world, opts.E);
++  flashmoe::project_trace::Capture capture(blocks, epRank, world, opts.E, numLocalExperts,
++    cute::ceil_div(static_cast<uint>(opts.EC), static_cast<uint>(bM)), tilesN1);
+ #endif
+   cudaEvent_t start, stop;
+   CHECK_CUDA(cudaEventCreate(&start));
+@@ -663,13 +664,20 @@ void kickstart(const Options& opts) {
+   }
+ #if FLASHMOE_PROJECT_TRACE
+   if (capture.requested()) {
+-    // A single ordinary launch AFTER warmup/timing, outside measured latency.
++    // Ordinary launches AFTER warmup/timing, outside measured latency.
+     // Synchronize PEs so recording setup does not become artificial rank skew.
+-    capture.start(stream);
+-    MPI_Barrier(MPI_COMM_WORLD);
+-    flashMK(moeContext.topo, 1);
+-    CHECK_CUDA(cudaPeekAtLastError());
+-    capture.export_csv(stream);
++    for (unsigned it = 0; it < capture.iterations(); ++it) {
++      capture.start(stream);
++      MPI_Barrier(MPI_COMM_WORLD);
++      CHECK_CUDA(cudaEventRecord(start, stream));
++      flashMK(moeContext.topo, 1);
++      CHECK_CUDA(cudaEventRecord(stop, stream));
++      CHECK_CUDA(cudaPeekAtLastError());
++      CHECK_CUDA(cudaEventSynchronize(stop));
++      float it_ms = 0;
++      CHECK_CUDA(cudaEventElapsedTime(&it_ms, start, stop));
++      capture.export_csv(stream, it, it_ms);
++    }
+   }
+ #endif
+   constexpr auto es = element_string<Element>();
+diff --git a/csrc/tests/project_trace_host.cuh b/csrc/tests/project_trace_host.cuh
+index 6feb20d..02aa0f2 100644
+--- a/csrc/tests/project_trace_host.cuh
++++ b/csrc/tests/project_trace_host.cuh
+@@ -1,6 +1,7 @@
+ // Host exporter for the optional team project recorder.
+ #pragma once
+ #include <cstdlib>
++#include <ctime>
+ #include <filesystem>
+ #include <fstream>
+ #include <iostream>
+@@ -20,35 +21,57 @@ inline std::string token(const char* name, const char* fallback) {
+     throw std::runtime_error(std::string("Invalid trace identifier: ") + name);
+   return s;
+ }
++inline unsigned env_uint(const char* name, unsigned fallback, unsigned lo, unsigned hi) {
++  const char* v = std::getenv(name);
++  if (!v) return fallback;
++  char* end = nullptr;
++  const auto value = std::strtoul(v, &end, 10);
++  if (!*v || *end || value < lo || value > hi)
++    throw std::runtime_error(std::string(name) + " out of range");
++  return static_cast<unsigned>(value);
++}
++inline Stamp realtime_ns() {
++  timespec ts{};
++  clock_gettime(CLOCK_REALTIME, &ts);
++  return static_cast<Stamp>(ts.tv_sec) * 1000000000ULL + static_cast<Stamp>(ts.tv_nsec);
++}
++__global__ void read_globaltimer(Stamp* out) { *out = now(); }
+ class Capture {
+   Buffer buffer{};
+   unsigned blocks;
+   int rank, world, experts;
++  unsigned markCount = 0;
++  Stamp* calib = nullptr;
+   std::string prefix;
+ public:
+-  Capture(unsigned n, int rank_, int world_, int experts_) : blocks(n), rank(rank_), world(world_), experts(experts_) {
++  Capture(unsigned n, int rank_, int world_, int experts_, unsigned nLx = 0, unsigned ecTilesM = 0,
++          unsigned tilesN1 = 0) : blocks(n), rank(rank_), world(world_), experts(experts_) {
+     const char* path = std::getenv("FLASHMOE_TRACE_PREFIX");
+     if (!path) return;
+     prefix = path;
+     if (prefix.empty()) throw std::runtime_error("FLASHMOE_TRACE_PREFIX must not be empty");
+     const auto parent = std::filesystem::path(prefix).parent_path();
+     if (!parent.empty()) std::filesystem::create_directories(parent);
+-    buffer.capacity = 16384;
+-    if (const char* cap = std::getenv("FLASHMOE_TRACE_CAPACITY")) {
+-      char* end = nullptr;
+-      const auto value = std::strtoul(cap, &end, 10);
+-      if (!*cap || *end || value < 16 || value > 1048576)
+-        throw std::runtime_error("FLASHMOE_TRACE_CAPACITY must be 16..1048576 intervals/block");
+-      buffer.capacity = static_cast<unsigned>(value);
+-    }
++    buffer.capacity = env_uint("FLASHMOE_TRACE_CAPACITY", 2048, 16, 1048576);
++    const unsigned sizes[markKinds] = {
++      static_cast<unsigned>(world) * nLx,
++      static_cast<unsigned>(experts) * ecTilesM * tilesN1,
++      static_cast<unsigned>(experts),
++      static_cast<unsigned>(world) * nLx * ecTilesM,
++    };
++    buffer.markOffset[0] = 0;
++    for (unsigned k = 0; k < markKinds; ++k) buffer.markOffset[k + 1] = buffer.markOffset[k] + sizes[k];
++    markCount = buffer.markOffset[markKinds];
+     // Complete setup before enabling recorder; no captured graph is involved.
+     try {
+       checked(cudaMalloc(reinterpret_cast<void**>(&buffer.events), sizeof(Event) * blocks * buffer.capacity));
+       checked(cudaMalloc(reinterpret_cast<void**>(&buffer.lanes), sizeof(Lane) * blocks));
+       checked(cudaMemset(buffer.lanes, 0, sizeof(Lane) * blocks));
++      if (markCount) checked(cudaMalloc(reinterpret_cast<void**>(&buffer.marks), sizeof(Stamp) * markCount));
++      checked(cudaMalloc(reinterpret_cast<void**>(&calib), sizeof(Stamp)));
+       // Allocated before warmup; recording remains disabled until start().
+     } catch (...) {
+-      cudaFree(buffer.lanes); cudaFree(buffer.events);
++      cudaFree(buffer.lanes); cudaFree(buffer.events); cudaFree(buffer.marks); cudaFree(calib);
+       throw;
+     }
+   }
+@@ -58,17 +81,29 @@ public:
+     if (buffer.lanes) {
+       const Buffer off{};
+       cudaMemcpyToSymbol(active, &off, sizeof(off));
+-      cudaFree(buffer.lanes); cudaFree(buffer.events);
++      cudaFree(buffer.lanes); cudaFree(buffer.events); cudaFree(buffer.marks); cudaFree(calib);
+     }
+   }
+   bool requested() const { return buffer.lanes != nullptr; }
++  // Traced launches after the timed loop (FLASHMOE_TRACE_ITERS, default 3).
++  unsigned iterations() const { return env_uint("FLASHMOE_TRACE_ITERS", 3, 1, 64); }
+   void start(cudaStream_t stream) {
+     if (!buffer.lanes) return;
+     checked(cudaStreamSynchronize(stream));
+     checked(cudaMemset(buffer.lanes, 0, sizeof(Lane) * blocks));
++    if (markCount) checked(cudaMemset(buffer.marks, 0, sizeof(Stamp) * markCount));
+     checked(cudaMemcpyToSymbol(active, &buffer, sizeof(buffer)));
+   }
+-  void export_csv(cudaStream_t stream) {
++  // Host CLOCK_REALTIME bracket around a device %globaltimer read, for cross-rank alignment.
++  void calibrate(std::ostream& out, unsigned iter) {
++    Stamp gt = 0;
++    const auto h0 = realtime_ns();
++    read_globaltimer<<<1, 1>>>(calib);
++    checked(cudaMemcpy(&gt, calib, sizeof(gt), cudaMemcpyDeviceToHost));
++    const auto h1 = realtime_ns();
++    out << "calib," << iter << ',' << h0 << ',' << gt << ',' << h1 << '\n';
++  }
++  void export_csv(cudaStream_t stream, unsigned iter = 0, float iter_ms = 0.f) {
+     if (!buffer.lanes) return;
+     checked(cudaStreamSynchronize(stream));
+     const Buffer off{};
+@@ -77,12 +112,13 @@ public:
+     checked(cudaMemcpy(lanes.data(), buffer.lanes, sizeof(Lane) * blocks, cudaMemcpyDeviceToHost));
+     const auto run = token("FLASHMOE_TRACE_RUN_ID", "capture");
+     const auto invocation = token("FLASHMOE_TRACE_INVOCATION", "0");
+-    const auto filename = prefix + ".rank" + std::to_string(rank) + ".csv";
++    const auto base = prefix + ".rank" + std::to_string(rank) + ".iter" + std::to_string(iter);
++    const auto filename = base + ".csv";
+     if (std::filesystem::exists(filename)) throw std::runtime_error("Refusing to overwrite trace " + filename);
+     std::ofstream out(filename);
+     if (!out) throw std::runtime_error("Cannot open trace " + filename);
+     out << "run_id,invocation,ngpu,E,rank,block_id,sm_id,role,state,start_ns,end_ns,window_start_ns,window_end_ns,dropped_events,task_type,tile_id\n";
+-    const char* states[] = {"other", "wait", "task"};
++    const char* states[] = {"other", "wait", "task", "dispatch", "os_setup", "os_sched", "os_drain"};
+     unsigned overflow = 0;
+     for (unsigned b = 0; b < blocks; ++b) {
+       const auto& lane = lanes[b];
+@@ -100,6 +136,20 @@ public:
+     }
+     out.flush();
+     if (!out) throw std::runtime_error("Error writing trace " + filename);
++    std::ofstream marks(base + ".marks.csv");
++    if (!marks) throw std::runtime_error("Cannot open marks for " + base);
++    marks << "kind,index,stamp_ns\n";
++    marks << "iter_ms," << iter << ',' << iter_ms << '\n';
++    calibrate(marks, iter);
++    if (markCount) {
++      std::vector<Stamp> m(markCount);
++      checked(cudaMemcpy(m.data(), buffer.marks, sizeof(Stamp) * markCount, cudaMemcpyDeviceToHost));
++      const char* kinds[] = {"arrival1", "arrival2", "dispatch_issue", "combine_put"};
++      for (unsigned k = 0; k < markKinds; ++k)
++        for (unsigned i = buffer.markOffset[k]; i < buffer.markOffset[k + 1]; ++i)
++          if (m[i]) marks << kinds[k] << ',' << (i - buffer.markOffset[k]) << ',' << m[i] << '\n';
++    }
++    marks.flush();
+     std::cerr << "Device trace: " << filename << "; dropped intervals=" << overflow << '\n';
+     if (overflow) throw std::runtime_error("Trace buffer overflow; increase FLASHMOE_TRACE_CAPACITY");
+   }
