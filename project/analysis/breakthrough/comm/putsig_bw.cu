@@ -43,8 +43,14 @@ int main(int argc, char** argv) {
     const int me = nvshmem_my_pe(), npes = nvshmem_n_pes();
     const int lpe = nvshmem_team_my_pe(NVSHMEMX_TEAM_NODE), lsz = nvshmem_team_n_pes(NVSHMEMX_TEAM_NODE);
     CK(cudaSetDevice(lpe));
+    // remote peers ordered with the same-local-rank "mirror" first on each other node; argv[2] = fanout F (0 = all)
     std::vector<int> hp;
-    for (int p = 0; p < npes; ++p) if (p / lsz != me / lsz) hp.push_back(p);
+    const int nodes = npes / lsz, myNode = me / lsz;
+    for (int d = 1; d < nodes; ++d) hp.push_back(((myNode + d) % nodes) * lsz + lpe);
+    for (int d = 1; d < nodes; ++d)
+        for (int l = 0; l < lsz; ++l) if (l != lpe) hp.push_back(((myNode + d) % nodes) * lsz + l);
+    const int fan = argc > 2 ? atoi(argv[2]) : 0;
+    if (fan > 0 && fan < static_cast<int>(hp.size())) hp.resize(fan);
     const int np = static_cast<int>(hp.size());
     int* dpeers; CK(cudaMalloc(&dpeers, np * sizeof(int)));
     CK(cudaMemcpy(dpeers, hp.data(), np * sizeof(int), cudaMemcpyHostToDevice));

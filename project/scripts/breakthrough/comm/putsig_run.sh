@@ -12,12 +12,15 @@ source "${ENV_SH:-$BT/broker/repo/project/scripts/env.sh}"
 module load libfabric/1.20.1 2>/dev/null || true
 export NVSHMEM_REMOTE_TRANSPORT=libfabric NVSHMEM_LIBFABRIC_PROVIDER=cxi FI_CXI_DISABLE_HOST_REGISTER=1
 NN=$SLURM_JOB_NUM_NODES
-PERPEER=${PERPEER_MB:-$(( NN == 2 ? 4 : 2 ))}
 BIN=${MB_BIN:-$BT/comm/mb/putsig_bw}
-for r in 1 2; do
-  timeout -k 15 240 srun --overlap --mpi=cray_shasta -N "$NN" -n $((NN*4)) --ntasks-per-node=4 --gpus-per-node=4 --gpu-bind=none -c 8 \
-    env CUDA_VISIBLE_DEVICES=0,1,2,3 "$BIN" "$PERPEER" > "$OUT/run$r.txt" 2>&1
-  echo "rc=$?"
+FANS=${FANS:-$([[ $NN == 2 ]] && echo "4:4 2:8 1:16" || echo "12:2.1 3:8.4 1:25.2")}
+for fp in $FANS; do
+  F=${fp%%:*}; PP=${fp#*:}
+  for r in 1 2; do
+    timeout -k 15 240 srun --overlap --mpi=cray_shasta -N "$NN" -n $((NN*4)) --ntasks-per-node=4 --gpus-per-node=4 --gpu-bind=none -c 8 \
+      env CUDA_VISIBLE_DEVICES=0,1,2,3 "$BIN" "$PP" "$F" > "$OUT/F${F}_run$r.txt" 2>&1
+    echo "F=$F rc=$?"
+  done
 done
-grep -h "^PE0 \|^npes" "$OUT"/run*.txt
+for f in "$OUT"/F*_run*.txt; do echo "== $f"; grep -h "^PE0 \|^npes" "$f"; done
 echo DONE

@@ -191,13 +191,12 @@ namespace flashmoe
             };
             if (topo == Topology::MIXED && lI.isRemote) {
               // do RDMA transfer + signal
-              nvshmem_putmem_signal_nbi(
+              btPutSignal(
                 symHeap.advance<0, 1>(epRank, lI.expertLocalIdx),
                 peerHeap,
                 btDiagScale(sizeof(VectorElement) * routedTokens * vH, BT_DIAG_DISPATCH_PCT),
                 signals + flagOffset,
                 cuda::std::bit_cast<uint64_t>(sigPayload),
-                NVSHMEM_SIGNAL_SET,
                 lI.pe);
             }
             else {

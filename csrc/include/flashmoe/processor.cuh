@@ -427,10 +427,10 @@ namespace flashmoe::processor
                   producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, 0) = producerBit;
                   tileSync.store(0, cuda::memory_order_relaxed);
                   const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
-                  nvshmem_putmem_signal_nbi(task.rcData + symOffset,
-                                            task.cData[1] + symOffset,
-                                            btDiagScale(static_cast<size_t>(task.tileSize() * H) * sizeof(Element), BT_DIAG_RETURN_PCT),
-                                            task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  btPutSignal(task.rcData + symOffset,
+                              task.cData[1] + symOffset,
+                              btDiagScale(static_cast<size_t>(task.tileSize() * H) * sizeof(Element), BT_DIAG_RETURN_PCT),
+                              task.flags, sigPayload, task.pe());
                 }
               }
               else {
