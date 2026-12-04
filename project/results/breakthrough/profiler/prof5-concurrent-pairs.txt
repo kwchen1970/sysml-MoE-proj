@@ -1,0 +1,24 @@
+## c_n1_p0
+262144      None      20.362913       
+1048576     None      23.267769       
+4194304     None      23.938778       
+## c_n2_p0
+262144      None      19.716003       
+1048576     None      22.339787       
+4194304     None      23.955841       
+## c_n2_p1
+262144      None      20.373041       
+1048576     None      23.317440       
+4194304     None      23.889042       
+## c_n4_p0
+262144      None      20.521042       
+1048576     None      23.215019       
+4194304     None      23.843410       
+## c_n4_p1
+srun: error: Unable to create step for job 62574605: Error configuring interconnect
+## c_n4_p2
+262144      None      20.541624       
+1048576     None      23.144510       
+4194304     None      23.610620       
+## c_n4_p3
+srun: error: Unable to create step for job 62574605: Error configuring interconnect
