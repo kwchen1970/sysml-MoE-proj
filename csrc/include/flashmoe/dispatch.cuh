@@ -227,6 +227,7 @@ namespace flashmoe
               stateNumber
             };
             if (ddE) {
+              dedup::awaitTurn(dd, ddNode, ddENode);
               const uint own = dd.metaSend[static_cast<size_t>(ddNode) * dd.metaWords + ddEpn + ddENode];
               const int sl = dedup::srcSlot(dd.myNode, ddNode);
               auto* sigAddr = dd.sig + static_cast<size_t>(sl) * (ddEpn + 1) + ddENode;
@@ -241,6 +242,7 @@ namespace flashmoe
               else {
                 nvshmemx_signal_op(sigAddr, ddPayload, NVSHMEM_SIGNAL_SET, dd.mirrorPe[ddNode]);
               }
+              dedup::passTurn(dd, ddNode);
             }
             else if (topo == Topology::MIXED && lI.isRemote) {
               // do RDMA transfer + signal
@@ -274,10 +276,12 @@ namespace flashmoe
           nvshmemx_signal_op(signals + flagOffset,
           cuda::std::bit_cast<uint64_t>(sigPayload), NVSHMEM_SIGNAL_SET, lI.pe);
           if (ddE) {
+            dedup::awaitTurn(dd, ddNode, ddENode);
             const int sl = dedup::srcSlot(dd.myNode, ddNode);
             nvshmemx_signal_op(dd.sig + static_cast<size_t>(sl) * (ddEpn + 1) + ddENode,
               cuda::std::bit_cast<uint64_t>(SignalPayload<PacketStage::initial>{0U, 0U, stateNumber}),
               NVSHMEM_SIGNAL_SET, dd.mirrorPe[ddNode]);
+            dedup::passTurn(dd, ddNode);
           }
         }
         else {

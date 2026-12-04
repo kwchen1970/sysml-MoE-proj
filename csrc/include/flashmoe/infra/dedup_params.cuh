@@ -19,6 +19,7 @@ namespace flashmoe::dedup {
     uint32_t* winner = nullptr;           // local [nodes, S]
     uint32_t* posOf = nullptr;            // local [nodes, S]
     int* mirrorPe = nullptr;              // device [nodes]
+    uint32_t* putSeq = nullptr;           // local [nodes], reset by initKernel
     uint32_t* fwdCnt = nullptr;           // local [(nodes - 1), epn], self-resetting
     uint32_t metaWords = 0;               // epn * (2 + roundEC)
     uint32_t S = 0;
@@ -28,6 +29,7 @@ namespace flashmoe::dedup {
     uint16_t epn = 0;                     // experts per node
     uint16_t G = 0;                       // forwarder CTAs per remote source node
     uint16_t enabled = 0;
+    uint16_t ordered = 0;                 // issue segment puts per destination node in expert order
   };
 }
 #endif //FLASHMOE_DEDUP_PARAMS_CUH
