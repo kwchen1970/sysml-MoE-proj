@@ -264,22 +264,39 @@ namespace flashmoe::moe
     FLASHMOE_TRACE_FINISH();
   }
 
-  // moeOut += scratch (CombineMode::pair): the rank-1 expert contribution of every token.
+  // CombineMode::pair: moeOut[t] = cov&1 ? scratch[0][t] : 0 + cov&2 ? scratch[1][t] : 0.
+  // Coverage bits come from the gate, so neither moeOut nor scratch needs a memset.
   template <typename Element>
-  __global__ void pairReduce(Element* __restrict__ out, const Element* __restrict__ scratch, const size_t nVec) {
+  __global__ void pairReduce(Element* __restrict__ out, const Element* __restrict__ scratch,
+                             const uint8_t* __restrict__ coverage, const size_t nVec, const size_t vecPerRow,
+                             const size_t halfVec) {
     constexpr int vw = 16 / sizeof(Element);
     const auto i = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i < nVec) {
-      auto* o = reinterpret_cast<uint4*>(out) + i;
-      uint4 a = *o;
-      const uint4 b = reinterpret_cast<const uint4*>(scratch)[i];
-      auto* pa = reinterpret_cast<Element*>(&a);
-      const auto* pb = reinterpret_cast<const Element*>(&b);
+      const auto cov = coverage[i / vecPerRow];
+      float acc[vw];
       #pragma unroll
       for (int j = 0; j < vw; ++j) {
-        pa[j] = static_cast<Element>(static_cast<float>(pa[j]) + static_cast<float>(pb[j]));
+        acc[j] = 0.f;
       }
-      *o = a;
+      #pragma unroll
+      for (int r = 0; r < 2; ++r) {
+        if (cov & (1U << r)) {
+          const uint4 b = reinterpret_cast<const uint4*>(scratch)[i + r * halfVec];
+          const auto* pb = reinterpret_cast<const Element*>(&b);
+          #pragma unroll
+          for (int j = 0; j < vw; ++j) {
+            acc[j] += static_cast<float>(pb[j]);
+          }
+        }
+      }
+      uint4 o;
+      auto* po = reinterpret_cast<Element*>(&o);
+      #pragma unroll
+      for (int j = 0; j < vw; ++j) {
+        po[j] = static_cast<Element>(acc[j]);
+      }
+      reinterpret_cast<uint4*>(out)[i] = o;
     }
   }
 
@@ -290,19 +307,21 @@ namespace flashmoe::moe
   >
   __host__ __forceinline__
   void forwardHost(const KernelArgs& kArgs, const Context& ctx, cudaStream_t stream) {
-    if constexpr (Config::CM::value == CombineMode::plural || Config::CM::value == CombineMode::pair) {
+    if constexpr (Config::CM::value == CombineMode::plural) {
       cudaMemsetAsync(kArgs.moeOut, 0, sizeof(typename Config::DType) * kArgs.S * static_cast<size_t>(kArgs.H), stream);
-    }
-    if constexpr (Config::CM::value == CombineMode::pair) {
-      cudaMemsetAsync(ctx.scratchOut, 0, sizeof(typename Config::DType) * kArgs.S * static_cast<size_t>(kArgs.H), stream);
     }
     forward<Config, a, topo><<<ctx.blocks, Config::Threads::value, ctx.smemSize, stream>>>(kArgs, ctx);
     if constexpr (Config::CM::value == CombineMode::pair) {
       using DT = typename Config::DType;
       constexpr int vw = 16 / sizeof(DT);
-      const size_t nVec = (static_cast<size_t>(kArgs.S) * kArgs.H) / vw;
+      constexpr int bM = cute::get<0>(typename Config::G0TS{});
+      const size_t roundEC = cute::ceil_div(ctx.EC, bM) * bM;
+      const auto* coverage = reinterpret_cast<const uint8_t*>(ctx.tokenIndices + static_cast<size_t>(kArgs.E) * roundEC)
+        + static_cast<size_t>(kArgs.E) * roundEC;
+      const size_t vecPerRow = static_cast<size_t>(kArgs.H) / vw;
+      const size_t nVec = static_cast<size_t>(kArgs.S) * vecPerRow;
       pairReduce<DT><<<static_cast<uint>((nVec + 255) / 256), 256, 0, stream>>>(
-        reinterpret_cast<DT*>(kArgs.moeOut), reinterpret_cast<const DT*>(ctx.scratchOut), nVec);
+        reinterpret_cast<DT*>(kArgs.moeOut), reinterpret_cast<const DT*>(ctx.scratchOut), coverage, nVec, vecPerRow, nVec);
     }
   }
 }

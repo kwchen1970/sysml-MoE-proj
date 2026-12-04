@@ -820,6 +820,10 @@ void drive(const int argc, char** argv) {
   // Shared-A helps mid-I k=2 sweeps; at k=6 (anchor) dual-accum is slower.
   const bool useSharedA = (mt == flashmoe::MLPMatmulType::gated && arch >= 800 && sizeof(Element) == 2
     && I < 4096 && k <= 2);
+  // BT-FUSE-6: the atomic-free pair combine pays a ~[S,H] reduce pass that wire-bound multi-node runs
+  // cannot recoup; it is a perf-only heuristic (pair is also correct on MIXED topologies).
+  const char* stepNodes = std::getenv("SLURM_STEP_NUM_NODES");
+  const bool multiNode = stepNodes != nullptr && std::atoi(stepNodes) > 1;
   auto launch = [&](auto bMC, auto bN0C, auto pS0C, auto pS1C) {
     constexpr int bM = decltype(bMC)::value;
     constexpr int bN0 = decltype(bN0C)::value;
@@ -830,7 +834,7 @@ void drive(const int argc, char** argv) {
     }
     switch (E) {
       case 8:
-        if (k == 2) {
+        if (k == 2 && !multiNode) {
           kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::pair, act, mt,
           flashmoe::GateReductionLevel::singleBlock, 8>(opts);
         } else if (k > 1) {
@@ -842,7 +846,7 @@ void drive(const int argc, char** argv) {
         }
         break;
       case 16:
-        if (k == 2) {
+        if (k == 2 && !multiNode) {
           kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::pair, act, mt,
           flashmoe::GateReductionLevel::singleBlock, 16>(opts);
         } else if (k > 1) {
@@ -854,7 +858,7 @@ void drive(const int argc, char** argv) {
         }
         break;
       case 32:
-        if (k == 2) {
+        if (k == 2 && !multiNode) {
           kickstart<Element, AccumType, arch, bM, bN0, bK0, pS0, bN1, bK1, pS1, flashmoe::CombineMode::pair, act, mt,
           flashmoe::GateReductionLevel::singleBlock, 32>(opts);
         } else if (k > 1) {

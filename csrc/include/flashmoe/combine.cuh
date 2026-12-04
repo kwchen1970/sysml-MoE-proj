@@ -127,8 +127,8 @@ namespace flashmoe
       }
     }
     else if constexpr (c == CombineMode::pair) {
-      // k == 2: every (token, column) is written by exactly one rank-0 and one rank-1 slot, so plain
-      // vector stores replace the bf16x2 CAS loop. moeOutput2 is summed into moeOutput after the kernel.
+      // k == 2: every (token, column) is written by at most one rank-0 and one rank-1 slot, so plain
+      // vector stores replace the bf16x2 CAS loop. A reduce kernel sums the two halves into moeOut.
       using VTD = VectorTypeDescriptor<typename RawType<Element>::type, ElementAlignment<Element, bN>>;
       using VT = VTD::VectorType;
       static_assert(cuda::std::is_trivially_copyable_v<VT>);
@@ -139,12 +139,10 @@ namespace flashmoe
       constexpr auto elemsPerThread = nElems / threads;
       static_assert(nElems % threads == 0);
       const auto vH = H / vw;
-      auto mC0 = cute::make_tensor(cute::make_gmem_ptr(reinterpret_cast<VT*>(moeOutput)),
-                                   cute::make_layout(cute::make_shape(S, vH), cute::LayoutRight{}));
-      auto mC1 = cute::make_tensor(cute::make_gmem_ptr(reinterpret_cast<VT*>(moeOutput2)),
-                                   cute::make_layout(cute::make_shape(S, vH), cute::LayoutRight{}));
-      auto tC0 = cute::local_tile(mC0, cute::make_shape(S, cute::Int<vbN>{}), tileCoord);
-      auto tC1 = cute::local_tile(mC1, cute::make_shape(S, cute::Int<vbN>{}), tileCoord);
+      // moeOutput2 holds [2, S, H]: rank-0 and rank-1 contributions of every token.
+      auto mC = cute::make_tensor(cute::make_gmem_ptr(reinterpret_cast<VT*>(moeOutput2)),
+                                  cute::make_layout(cute::make_shape(2 * S, vH), cute::LayoutRight{}));
+      auto tC = cute::local_tile(mC, cute::make_shape(2 * S, cute::Int<vbN>{}), tileCoord);
       using VSL = cute::Layout<cute::Shape<cute::Int<bM>, cute::Int<vbN>>,
                                cute::Stride<cute::Int<vbN>, cute::_1>>;
       const auto vsC = cute::make_tensor(cute::make_smem_ptr(static_cast<const VT*>(workspace)), VSL{});
@@ -163,12 +161,7 @@ namespace flashmoe
           for (int j = 0; j < vw; ++j) {
             po[j] = static_cast<Element>(static_cast<float>(pi[j]) * ids.probability);
           }
-          if (stRank[rowIdx] == 0) {
-            tC0(ids.tokenIdx, colIdx) = outV;
-          }
-          else {
-            tC1(ids.tokenIdx, colIdx) = outV;
-          }
+          tC(static_cast<int>(stRank[rowIdx]) * S + ids.tokenIdx, colIdx) = outV;
         }
       }
     }
