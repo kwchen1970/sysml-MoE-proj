@@ -64,11 +64,24 @@ namespace flashmoe::dedup {
     }
   }
 
+  __global__ void initKernel(const Params dd) {
+    const size_t nW = static_cast<size_t>(dd.nodes) * dd.S;
+    const size_t nM = static_cast<size_t>(dd.nodes) * dd.metaWords;
+    const size_t stride = static_cast<size_t>(gridDim.x) * blockDim.x;
+    for (size_t i = blockIdx.x * static_cast<size_t>(blockDim.x) + threadIdx.x; i < nW + nM; i += stride) {
+      if (i < nW) {
+        dd.winner[i] = 0xFFFFFFFFU;
+      }
+      else {
+        dd.metaSend[i - nW] = 0U;
+      }
+    }
+  }
+
   __host__ __forceinline__
   void buildMaps(const TPS* tps, const int* counts, const Params& dd, const int E, const int EC,
                  const int roundEC, cudaStream_t stream) {
-    cudaMemsetAsync(dd.winner, 0xFF, sizeof(uint32_t) * dd.nodes * dd.S, stream);
-    cudaMemsetAsync(dd.metaSend, 0, sizeof(uint32_t) * dd.nodes * dd.metaWords, stream);
+    initKernel<<<64, 256, 0, stream>>>(dd);
     constexpr int tb = 256;
     const dim3 grid((roundEC + tb - 1) / tb, E);
     mapKernel<1><<<grid, tb, 0, stream>>>(tps, counts, dd, EC, roundEC);
@@ -109,7 +122,7 @@ namespace flashmoe::dedup {
 
     waitFlag(epn);
     int waited = -1;
-    for (int eNode = f; eNode < epn; eNode += dd.G) {
+    for (int eNode = 0; eNode < epn; ++eNode) {
       const int cnt = static_cast<int>(__ldcg(meta + eNode));
       for (int w = waited + 1; w <= eNode; ++w) {
         waitFlag(w);
@@ -123,21 +136,22 @@ namespace flashmoe::dedup {
       auto* __restrict__ dstBase = reinterpret_cast<uint4*>(lI.remoteSHeap +
         symHeap.advanceOffset<0, 1>(static_cast<size_t>(sourceRank), lI.expertLocalIdx));
       const uint32_t* __restrict__ refs = meta + 2 * epn + static_cast<size_t>(eNode) * roundEC;
-      for (int j0 = 0; j0 < cnt; j0 += RB) {
+      const int chunks = (cnt + RB - 1) / RB;
+      for (int c = f; c < chunks; c += dd.G) {
+        const int j0 = c * RB;
         uint4 buf[RB][2];
-        const uint4* srcRow[RB];
         #pragma unroll
         for (int r = 0; r < RB; ++r) {
           const int j = j0 + r;
           if (j < cnt) {
             const uint32_t ref = __ldcg(refs + j) & ~OWN;
             const size_t row = (static_cast<size_t>(rn) * epn + (ref >> 16)) * roundEC + (ref & 0xFFFFU);
-            srcRow[r] = reinterpret_cast<const uint4*>(recv + row * rowBytes);
+            const auto* __restrict__ srcRow = reinterpret_cast<const uint4*>(recv + row * rowBytes);
             #pragma unroll
             for (int v = 0; v < 2; ++v) {
               const int k = threadIdx.x + v * threads;
               if (k < rowVecs) {
-                buf[r][v] = __ldcg(srcRow[r] + k);
+                buf[r][v] = __ldcg(srcRow + k);
               }
             }
           }
@@ -158,18 +172,24 @@ namespace flashmoe::dedup {
       }
       __syncthreads();
       if (!threadIdx.x) {
-        const int firstExpert = (e / nLx) * nLx - dd.myNode * epn;
-        uint32_t tiles = 0;
-        for (int x = 0; x < nLx; ++x) {
-          const uint32_t c = __ldcg(meta + firstExpert + x);
-          tiles += (c + bM - 1) / bM;
+        __threadfence_system();
+        cuda::atomic_ref<uint32_t, cuda::thread_scope_device> cntr{dd.fwdCnt[static_cast<size_t>(rn) * epn + eNode]};
+        const uint32_t prev = cntr.fetch_add(1U, cuda::memory_order_acq_rel);
+        if (prev + 1 == dd.G) {
+          cntr.store(0U, cuda::memory_order_relaxed);
+          const int firstExpert = (e / nLx) * nLx - dd.myNode * epn;
+          uint32_t tiles = 0;
+          for (int x = 0; x < nLx; ++x) {
+            const uint32_t c = __ldcg(meta + firstExpert + x);
+            tiles += (c + bM - 1) / bM;
+          }
+          const auto payload = SignalPayload<PacketStage::initial>{
+            static_cast<uint>(cnt), static_cast<uint16_t>(tiles), stateNumber
+          };
+          cuda::atomic_ref<uint64_t, cuda::thread_scope_system> sf{
+            *(lI.remoteSFlags + static_cast<size_t>(sourceRank) * nLx + lI.expertLocalIdx)};
+          sf.store(cuda::std::bit_cast<uint64_t>(payload), cuda::memory_order_release);
         }
-        const auto payload = SignalPayload<PacketStage::initial>{
-          static_cast<uint>(cnt), static_cast<uint16_t>(tiles), stateNumber
-        };
-        cuda::atomic_ref<uint64_t, cuda::thread_scope_system> sf{
-          *(lI.remoteSFlags + static_cast<size_t>(sourceRank) * nLx + lI.expertLocalIdx)};
-        sf.store(cuda::std::bit_cast<uint64_t>(payload), cuda::memory_order_release);
       }
       __syncthreads();
     }
