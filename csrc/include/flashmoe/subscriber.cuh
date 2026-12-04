@@ -262,6 +262,7 @@ namespace flashmoe::subscriber
                 visitedSet.set(vIdx);
 
                 // enforce memory consistency of expected packet
+                cuda::atomic_thread_fence(cuda::memory_order_acquire, cuda::thread_scope_system);
                 const bool isPacketHere = nvshmem_uint64_test(flags + flagIdx,NVSHMEM_CMP_EQ, signal);
                 if (!isPacketHere) {
                   /*this scenario means that this peer sent another packet in between us
