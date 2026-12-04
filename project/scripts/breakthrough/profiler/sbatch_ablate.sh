@@ -18,14 +18,14 @@ EPI=/pscratch/sd/r/rmf253/moe-exp/ab/epi/bins/testFlashMoE.epi47.fixed
 W=$P/out/${SLURM_JOB_ID:-manual}/wrap
 mkdir -p "$W"
 VAR="EPI47F=$EPI"
-for b in 0 1 2 4 7; do
+for b in ${ABL_SET:-0 1 2 4 7}; do
   printf '#!/bin/bash\nexport FLASHMOE_ABLATE=%s\nexec %s "$@"\n' "$b" "$ABL" > "$W/a$b.sh"
   chmod +x "$W/a$b.sh"
   VAR+=" A$b=$W/a$b.sh"
 done
 VAR+=" PAPER=${PAPER_MN_BIN:-/pscratch/sd/r/rmf253/moe-exp/ab/paper_mn/bins/testFlashMoE.paper_mn}"
 export VARIANTS="$VAR"
-export CASES="g8_S16384_E32_I2048"
+export CASES="${CASES:-g8_S16384_E32_I2048}"
 export ROUNDS=${ROUNDS:-10}
 export ENV_SH=$P/repo-epi/project/scripts/env.sh
 export BT_RUN_DIR=$P/out/${SLURM_JOB_ID:-manual}/suite
