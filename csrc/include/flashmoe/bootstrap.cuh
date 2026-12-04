@@ -355,6 +355,8 @@ namespace flashmoe {
           const long minRows = std::getenv("BT_DEDUP_MIN_ROWS") ? std::atol(std::getenv("BT_DEDUP_MIN_ROWS")) : 2048;
           const long remoteRows = static_cast<long>(args.numExperts - nodeSize * nLx) * roundEC;
           ok = remoteRows >= minRows;
+          const long maxE = std::getenv("BT_DEDUP_MAX_E") ? std::atol(std::getenv("BT_DEDUP_MAX_E")) : 32;
+          ok = ok && static_cast<long>(args.numExperts) <= maxE;
         }
         if (ok) {
           for (uint i = 0; i < args.numExperts; ++i) {
