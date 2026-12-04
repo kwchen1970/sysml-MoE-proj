@@ -11,7 +11,7 @@ BT=${BT:-/pscratch/sd/r/rmf253/moe-exp/bt}
 Q=$BT/queue
 LOG=$BT/broker/tick.log
 DEBUG_MAX=${DEBUG_MAX:-3}
-REG_MAX=${REG_MAX:-4}
+REG_MAX=${REG_MAX:-7}
 ACCOUNT=${ACCOUNT:-m4999_g}
 mkdir -p "$Q"/{pending,submitted,done,rejected} "$BT/broker"
 
