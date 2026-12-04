@@ -22,6 +22,7 @@
 #include "infra/dq.cuh"
 #include "infra/task.cuh"
 #include "infra/tq.cuh"
+#include "infra/project_trace.cuh"
 
 namespace flashmoe::scheduler
 {
@@ -654,6 +655,7 @@ namespace flashmoe::scheduler
       tTB = __shfl_sync(0xffffffff, tTB, 0);
     }
     __syncwarp();
+    FLASHMOE_TRACE_STATE(flashmoe::project_trace::os_drain);
     // interrupt subscribers
     #pragma unroll
     for (uint sid = threadIdx.x; sid < (subscribers /  WARP_SIZE); sid += SCHEDULER_COUNT) {

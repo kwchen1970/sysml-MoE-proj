@@ -17,6 +17,7 @@
 #include "infra/signal.cuh"
 #include "infra/structures.cuh"
 #include "infra/vt.cuh"
+#include "infra/project_trace.cuh"
 
 namespace flashmoe
 {
@@ -182,6 +183,7 @@ namespace flashmoe
             shouldNotify = true;
           }
           if (shouldNotify) {
+            FLASHMOE_TRACE_MARK(dispatchIssue, expertIdx);
             // let's finalize this transfer.
             const auto sigPayload = SignalPayload<PacketStage::initial>{
               routedTokens,
@@ -208,6 +210,7 @@ namespace flashmoe
         }
       }
       else if (isLeader) {
+        FLASHMOE_TRACE_MARK(dispatchIssue, expertIdx);
         // single thread sends a noop control message to unblock the remote peer
         // Pack payload into a single signal word
         const auto sigPayload = SignalPayload<PacketStage::initial>{

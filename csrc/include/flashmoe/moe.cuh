@@ -216,9 +216,11 @@ namespace flashmoe::moe
     const auto stateNumber = ctx.stateNumbers[blockIdx.x];
     if (blockIdx.x < dispatchBlocks) {
       // dispatch
+      FLASHMOE_TRACE_STATE(flashmoe::project_trace::dispatch);
       dispatch<topo, Config::Threads::value, bM, bN0>(kArgs.H, kArgs.E, symHeap, kArgs.EC, roundEC,
         ctx.epRank, ctx.world, superBlockSize, dispatchBlocks, tokens, ctx.signals, kArgs.expertCounts,
         ctx.tokenIndices, ctx.dispatchSync, ctx.pel, flashWorkspace, stateNumber);
+      FLASHMOE_TRACE_STATE(flashmoe::project_trace::other);
     }
     const auto pA = processor::ProcessorArgs{
       ctx.statusQueue + blockIdx.x,

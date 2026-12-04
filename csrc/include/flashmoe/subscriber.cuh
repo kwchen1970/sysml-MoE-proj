@@ -18,6 +18,7 @@
 #include "infra/signal.cuh"
 #include "infra/structures.cuh"
 #include "infra/task.cuh"
+#include "infra/project_trace.cuh"
 
 namespace flashmoe::subscriber
 {
@@ -318,6 +319,7 @@ namespace flashmoe::subscriber
         signal = __shfl_sync(0xffffffff, signal, 0);
         const auto sigPayload = cuda::std::bit_cast<SignalPayload<PacketStage::initial>>(signal);
         const bool expected = sigPayload.stateNumber == currentStateNumber;
+        if (laneId == 0 && expected) FLASHMOE_TRACE_MARK(arrival1, flagIdx);
         const bool ahead = sbs::ahead(sigPayload.stateNumber, currentStateNumber);
         pending -= (expected || ahead)? 1 : 0;
         if (expected && sigPayload.routedTokens > 0) {
@@ -387,6 +389,7 @@ namespace flashmoe::subscriber
                                                   sigPayload.senseBit, args.stateNumber,
                                                   sigPayload.stateNumber);
               if (expected) {
+                FLASHMOE_TRACE_MARK(arrival2, flagIdx);
                 // set visited bit
                 sBS.set(bIdx);
                 // flip sense bit
@@ -421,6 +424,7 @@ namespace flashmoe::subscriber
                                                   sigPayload.senseBit, args.stateNumber,
                                                   sigPayload.stateNumber);
               if (expected) {
+                FLASHMOE_TRACE_MARK(arrival2, flagIdx);
                 sBS.set(bIdx);
                 // flip sense bit
                 senseBitSet.flip(bIdx);
@@ -462,6 +466,7 @@ namespace flashmoe::subscriber
                                                   sigPayload.senseBit, args.stateNumber,
                                                   sigPayload.stateNumber);
               if (expected) {
+                FLASHMOE_TRACE_MARK(arrival2, flagIdx);
                 sBS.set(bIdx);
                 // flip sense bit
                 senseBitSet.flip(bIdx);
@@ -490,6 +495,7 @@ namespace flashmoe::subscriber
                                                   sigPayload.senseBit, args.stateNumber,
                                                   sigPayload.stateNumber);
               if (expected) {
+                FLASHMOE_TRACE_MARK(arrival2, flagIdx);
                 sBS.set(bIdx);
                 // flip sense bit
                 senseBitSet.flip(bIdx);
@@ -547,6 +553,7 @@ namespace flashmoe::subscriber
                                                 sigPayload.senseBit, args.stateNumber,
                                                 sigPayload.stateNumber);
             if (expected) {
+              FLASHMOE_TRACE_MARK(arrival2, flagIdx);
               sBS.set(bIdx);
               senseBitSet.flip(bIdx);
               const auto tokenIdx = sigPayload.batchIdx * bM;
@@ -585,6 +592,7 @@ namespace flashmoe::subscriber
                                                 sigPayload.senseBit, args.stateNumber,
                                                 sigPayload.stateNumber);
             if (expected) {
+              FLASHMOE_TRACE_MARK(arrival2, flagIdx);
               sBS.set(bIdx);
               senseBitSet.flip(bIdx);
               const auto tokenIdx = sigPayload.batchIdx * bM;

@@ -585,20 +585,13 @@ void kickstart(const Options& opts) {
       }
     }
   };
-  // Record only the initial correctness launch. Timed repeats run after disabling tracing.
-#if FLASHMOE_PROJECT_TRACE
-  {
-    flashmoe::project_trace::Capture capture(blocks, epRank, world, opts.E);
-    flashMK(moeContext.topo, 1);
-    CHECK_CUDA(cudaPeekAtLastError());
-    capture.export_csv(stream);
-  }
-#else
+  // Initial correctness launch is never traced.
+#if !FLASHMOE_PROJECT_TRACE
   if (std::getenv("FLASHMOE_TRACE_PREFIX"))
     throw std::runtime_error("Trace requested from an uninstrumented build; use -DFLASHMOE_PROJECT_TRACE=ON");
+#endif
   flashMK(moeContext.topo, 1);
   CHECK_CUDA(cudaPeekAtLastError());
-#endif
   // check correctness
   using ActType = flashmoe::ActivationType<AccumType, act>::AT;
   reference<Config, mt, GEMM0Sz, GEMM1Sz, ActType, AccumType>(moeContext.tokenIndices, tokens,
@@ -615,6 +608,11 @@ void kickstart(const Options& opts) {
   exec.sync();
   // calculate error percentage
   const auto ep =  (1.0 - (static_cast<double>(num_matches()) / static_cast<double>(tC.TotalSize()))) * 100;
+#if FLASHMOE_PROJECT_TRACE
+  // Reserve recording storage before warmup without enabling recording.
+  flashmoe::project_trace::Capture capture(blocks, epRank, world, opts.E, numLocalExperts,
+    cute::ceil_div(static_cast<uint>(opts.EC), static_cast<uint>(bM)), tilesN1);
+#endif
   cudaEvent_t start, stop;
   CHECK_CUDA(cudaEventCreate(&start));
   CHECK_CUDA(cudaEventCreate(&stop));
@@ -668,6 +666,24 @@ void kickstart(const Options& opts) {
     CHECK_CUDA(cudaEventElapsedTime(&m_ms, start, stop));
     m_time_ms = m_ms / static_cast<float>(opts.runs);
   }
+#if FLASHMOE_PROJECT_TRACE
+  if (capture.requested()) {
+    // Ordinary launches AFTER warmup/timing, outside measured latency.
+    // Synchronize PEs so recording setup does not become artificial rank skew.
+    for (unsigned it = 0; it < capture.iterations(); ++it) {
+      capture.start(stream);
+      MPI_Barrier(MPI_COMM_WORLD);
+      CHECK_CUDA(cudaEventRecord(start, stream));
+      flashMK(moeContext.topo, 1);
+      CHECK_CUDA(cudaEventRecord(stop, stream));
+      CHECK_CUDA(cudaPeekAtLastError());
+      CHECK_CUDA(cudaEventSynchronize(stop));
+      float it_ms = 0;
+      CHECK_CUDA(cudaEventElapsedTime(&it_ms, start, stop));
+      capture.export_csv(stream, it, it_ms);
+    }
+  }
+#endif
   constexpr auto es = element_string<Element>();
   cudaDeviceProp prop{};
   CHECK_CUDA(cudaGetDeviceProperties(&prop, devId)); // Get properties for current rank

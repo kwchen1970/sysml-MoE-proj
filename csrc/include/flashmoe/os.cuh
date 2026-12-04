@@ -14,6 +14,7 @@
 #include "context.cuh"
 #include "infra/heap.cuh"
 #include "infra/math.cuh"
+#include "infra/project_trace.cuh"
 #include "scheduler.cuh"
 #include "subscriber.cuh"
 
@@ -74,6 +75,7 @@ namespace flashmoe::os
              const int& dispatchBlocks,
              const int& E, const int& I,
              const uint& processors) {
+    FLASHMOE_TRACE_STATE(flashmoe::project_trace::os_setup);
     const auto stateNumber = ctx.stateNumbers[blockIdx.x];
     // assert(processors >= dispatchBlocks)
     const auto ecTilesM = cute::ceil_div(EC, bM);
@@ -241,6 +243,7 @@ namespace flashmoe::os
       schedulerBitSet[i] = BitSet{0U};
     }
     __syncthreads();
+    FLASHMOE_TRACE_STATE(flashmoe::project_trace::os_sched);
     // build arguments for scheduler and subscriber
     if (threadIdx.x / WARP_SIZE == 0) {
       // scheduler
@@ -263,6 +266,7 @@ namespace flashmoe::os
       subscriber::start<topo, subscriberCount, bM, ElementC>(symHeap, args, fSbSL);
     }
     __syncthreads();
+    FLASHMOE_TRACE_STATE(flashmoe::project_trace::other);
     // ARCH5/6 1-GPU NVLINK: GEMM1 CTAs flip sense in ctx.consumerCombineBitMap;
     // do not clobber with the unused subscriber smem mirror. Multi-GPU needs writeback.
     if (!fuseCombine) {
