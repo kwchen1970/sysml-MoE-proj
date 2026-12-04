@@ -7,6 +7,8 @@
 # BT-FUSE-4: per-rank DRAM read bytes / L2 hit of fuse1 and fuse3 at 4 GPU (NCU, one pass per rank).
 set -uo pipefail
 B=/pscratch/sd/r/rmf253/moe-exp/bt
+# shellcheck disable=SC1091
+source "$B/broker/repo/project/scripts/env.sh"
 OUT=$B/fusecomb/out/prof-${SLURM_JOB_ID}
 mkdir -p "$OUT"
 NCU=/opt/nvidia/hpc_sdk/Linux_x86_64/26.5/profilers/13.2/Nsight_Compute/ncu
