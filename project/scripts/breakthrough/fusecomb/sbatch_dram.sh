@@ -4,7 +4,7 @@
 #SBATCH --gpus-per-node=4
 #SBATCH --gpu-bind=none
 #SBATCH --export=ALL
-# BT-FUSE-P1: per-rank DRAM read bytes / L2 hit of fuse1 and fuse3 at 4 GPU (NCU, one pass per rank).
+# BT-FUSE-4: per-rank DRAM read bytes / L2 hit of fuse1 and fuse3 at 4 GPU (NCU, one pass per rank).
 set -uo pipefail
 B=/pscratch/sd/r/rmf253/moe-exp/bt
 OUT=$B/fusecomb/out/prof-${SLURM_JOB_ID}
