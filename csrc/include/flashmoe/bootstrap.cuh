@@ -350,6 +350,11 @@ namespace flashmoe {
                   args.elementBytes == 2 && (args.tokenDim * 2) % 16 == 0 &&
                   (args.tokenDim * 2) / 16 <= static_cast<uint>(2 * args.threads);
         if (ok) {
+          const long minRows = std::getenv("BT_DEDUP_MIN_ROWS") ? std::atol(std::getenv("BT_DEDUP_MIN_ROWS")) : 2048;
+          const long remoteRows = static_cast<long>(args.numExperts - nodeSize * nLx) * roundEC;
+          ok = remoteRows >= minRows;
+        }
+        if (ok) {
           for (uint i = 0; i < args.numExperts; ++i) {
             ok = ok && (expertToEpRank[i] == static_cast<int>(i) / nLx);
           }
@@ -364,7 +369,7 @@ namespace flashmoe {
           const int myNode = args.epRank / nodeSize;
           const int epn = nodeSize * nLx;
           const int E = static_cast<int>(args.numExperts);
-          const uint G = std::getenv("BT_DEDUP_G") ? std::atoi(std::getenv("BT_DEDUP_G")) : 8;
+          const uint G = std::getenv("BT_DEDUP_G") ? std::atoi(std::getenv("BT_DEDUP_G")) : 4;
           const uint metaWords = epn * (2 + roundEC);
           ddp.nodeSize = nodeSize;
           ddp.nodes = nodes;
