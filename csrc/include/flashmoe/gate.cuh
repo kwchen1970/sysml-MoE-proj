@@ -570,7 +570,7 @@ namespace flashmoe::gate
         }
         rank += rTK[i] ? 1 : 0;
       }
-      if (bM * cute::get<0>(tileCoord) + threadIdx.x < kArgs.S) {
+      if (threadIdx.x < bM && bM * cute::get<0>(tileCoord) + threadIdx.x < kArgs.S) {
         coverage[bM * cute::get<0>(tileCoord) + threadIdx.x] = cov;
       }
     }
