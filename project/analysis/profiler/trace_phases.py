@@ -184,6 +184,37 @@ def comm_latency(per_rank, nlx):
             "p90_us": round(lat[int(len(lat) * 0.9)] / 1e3, 1), "max_us": round(lat[-1] / 1e3, 1)}
 
 
+def arrival_split(marks, k0, rank, world, nlx, gpn, E, ectiles):
+    """Last/median arrival (ms from rank kernel start) split by same-node vs other-node source."""
+    node = lambda peer: peer // gpn
+    out = {}
+    a1 = marks.get("arrival1", {})
+    for tag, pred in (("disp_local", lambda p: node(p) == node(rank)), ("disp_remote", lambda p: node(p) != node(rank))):
+        v = sorted(t for idx, t in a1.items() if pred(idx // nlx))
+        if v:
+            out[tag + "_p50"] = round((v[len(v) // 2] - k0) / 1e6, 4)
+            out[tag + "_last"] = round((v[-1] - k0) / 1e6, 4)
+    a2 = marks.get("arrival2", {})
+    if ectiles:
+        nrows = ectiles * E
+        for tag, pred in (("comb_local", lambda p: node(p) == node(rank)), ("comb_remote", lambda p: node(p) != node(rank))):
+            v = sorted(t for idx, t in a2.items() if pred(((idx % nrows) // ectiles) // nlx))
+            if v:
+                out[tag + "_p50"] = round((v[len(v) // 2] - k0) / 1e6, 4)
+                out[tag + "_last"] = round((v[-1] - k0) / 1e6, 4)
+    cp = marks.get("combine_put", {})
+    if cp:
+        v = sorted(cp.values())
+        out["cput_first"] = round((v[0] - k0) / 1e6, 4)
+        out["cput_p50"] = round((v[len(v) // 2] - k0) / 1e6, 4)
+        out["cput_last"] = round((v[-1] - k0) / 1e6, 4)
+    di = marks.get("dispatch_issue", {})
+    if di:
+        v = sorted(di.values())
+        out["dissue_last"] = round((v[-1] - k0) / 1e6, 4)
+    return out
+
+
 def parse_log(path):
     out = {}
     if not path or not os.path.exists(path):
@@ -194,7 +225,7 @@ def parse_log(path):
                 p = [x.strip() for x in line.split(",")]
                 out[int(p[0])] = {"latency_ms": float(p[7]), "error_pct": float(p[8]),
                                   "bM": int(p[14]), "bN0": int(p[15]), "bN1": int(p[17]),
-                                  "blocks": int(p[23])}
+                                  "blocks": int(p[22])}
     return out
 
 
@@ -205,7 +236,17 @@ def main():
     ap.add_argument("--json")
     ap.add_argument("--label", default="")
     ap.add_argument("--E", type=int, default=0)
+    ap.add_argument("--gpn", type=int, default=4, help="GPUs per node")
+    ap.add_argument("--ectiles", type=int, default=0, help="ceil(EC/bM); 0 = derive from S")
+    ap.add_argument("--S", type=int, default=0)
     a = ap.parse_args()
+    if not a.ectiles and a.S and a.E:
+        a.ectiles = -(-(-(-a.S // a.E) * 2) // 128)
+    if not a.S:
+        m = re.search(r"_S(\d+)_", a.label or a.dir)
+        if m and a.E:
+            a.S = int(m.group(1))
+            a.ectiles = a.ectiles or -(-(-(-a.S // a.E) * 2) // 128)
     files = sorted(glob.glob(os.path.join(a.dir, "*.rank*.iter*.csv")))
     files = [f for f in files if not f.endswith(".marks.csv")]
     by_rank = defaultdict(list)
@@ -215,14 +256,27 @@ def main():
     world = len(by_rank)
     timed = parse_log(a.log)
     per_rank, res = {}, {}
-    for r, its in sorted(by_rank.items()):
-        cands = []
+    loaded = {}
+    for r, its in by_rank.items():
+        loaded[r] = {}
         for it, f in its:
             marks, iter_ms, calib = load_marks(f[:-4] + ".marks.csv")
-            cands.append((iter_ms or 0.0, it, f, marks, calib))
-        cands.sort()
-        iter_ms, it, f, marks, calib = cands[len(cands) // 2]
+            loaded[r][it] = (iter_ms or 0.0, it, f, marks, calib)
+    # One common iteration for every rank (cross-rank milestones must come from the same
+    # launch): the iteration whose slowest-rank latency is the median.
+    iters = sorted(set.intersection(*(set(v) for v in loaded.values())))
+    worst = sorted((max(loaded[r][i][0] for r in loaded), i) for i in iters)
+    common = worst[len(worst) // 2][1]
+    for r in sorted(loaded):
+        cands = list(loaded[r].values())
+        # The first calibration launch pays lazy module load; keep the tightest bracket.
+        calibs = [c[4] for c in cands if c[4]]
+        calib = min(calibs, key=lambda c: c[1]) if calibs else None
+        iter_ms, it, f, marks, _ = loaded[r][common]
         d = analyse_rank(load_events(f), marks)
+        if a.E and world > 1:
+            d["arrivals_ms"] = arrival_split(marks, d["k0_ns"], r, world, a.E // world, a.gpn,
+                                             a.E, a.ectiles)
         d["iter_ms"] = round(iter_ms, 4)
         d["iter_ms_all"] = [round(c[0], 4) for c in sorted(cands, key=lambda c: c[1])]
         d["iter"] = it
@@ -252,6 +306,8 @@ def main():
     for r, d in sorted(res.items()):
         print(f" r{r} span={d['span_ms']:.3f} iter={d['iter_ms']:.3f} timed={d.get('timed_ms', float('nan')):.3f} "
               f"named={d['named_pct']}% cp={d['critical_path_ms']}")
+        if "arrivals_ms" in d:
+            print(f"    arrivals {d['arrivals_ms']}")
     mean = {k: st.mean(d["cta_ms"][k] for d in res.values()) for k in keys}
     tot = sum(mean.values())
     print(" CTA mean ms: " + " ".join(f"{k}={mean[k]:.3f}({100 * mean[k] / tot:.0f}%)" for k in keys))
