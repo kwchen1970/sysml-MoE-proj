@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Multiplexed, non-interactive SSH to Perlmutter. Never prompts: if the sshproxy
+# cert is expired this fails fast so the caller can escalate instead of hanging on MFA.
+#   pm 'squeue -u rmf253'          run a remote command
+#   pm --ttl                       print hours left on the sshproxy cert
+set -euo pipefail
+CERT="$HOME/.ssh/nersc-cert.pub"
+if [[ "${1:-}" == "--ttl" ]]; then
+  to=$(ssh-keygen -L -f "$CERT" | awk '/Valid:/ {print $NF}')
+  exp=$(date -j -f "%Y-%m-%dT%H:%M:%S" "${to%Z}" "+%s")
+  echo "$(( (exp - $(date +%s)) / 3600 ))h left (expires $to local)"
+  exit 0
+fi
+exec ssh -q -o BatchMode=yes -o ConnectTimeout=30 \
+  -o ControlMaster=auto -o ControlPath="$HOME/.ssh/cm-bt-%r@%h:%p" -o ControlPersist=2h \
+  -o ServerAliveInterval=60 perlmutter.nersc.gov "$@"
