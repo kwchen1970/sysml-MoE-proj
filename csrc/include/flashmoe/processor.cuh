@@ -267,6 +267,7 @@ namespace flashmoe::processor
              BitSet* __restrict__ const& consumerCombineBitMap, // ARCH5 sense flips
              const uint& /*E*/,
              const uint& ecTilesM,
+             const uint& world, // ARCH6 fuse is 1-GPU-only; multi-GPU needs paper combine path
              const uint8_t& stateNumber,
              const Heap& symHeap, const ProcessorArgs& pA) {
     static_assert(sizeof(Task) % sizeof(uint4) == 0 && alignof(Task) % alignof(uint4) == 0);
@@ -379,9 +380,12 @@ namespace flashmoe::processor
           constexpr int Arch = TileGEMM1::TileArch::value;
           const auto mCoord = task.tileIdx / tilesN1;
           const auto nCoord = task.tileIdx % tilesN1;
-          if constexpr (topo == Topology::NVLINK_ONLY) {
+          // ARCH6 smem-fuse combine is correct only for world==1 (all tokens/experts local).
+          // On multi-GPU NVLINK it wrote into the compute rank's moeOutput with home-rank
+          // token indices (~97% error vs reference). Fall back to paper flag+combine path.
+          const bool fuseCombine = (topo == Topology::NVLINK_ONLY) && (world <= 1);
+          if (fuseCombine) {
             // ARCH6: GEMM1 C stays in smem → combine with SkipGmemLoad (no staging round-trip).
-            // Fixes ARCH5 S=1024 regression from extra gmem traffic on the critical path.
             fGET<TileGEMM1, cublasdx::identity, Element, Element, false>(
               workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
             const auto tokenBatchStart = static_cast<uint>(mCoord) * static_cast<uint>(bM);
@@ -409,7 +413,7 @@ namespace flashmoe::processor
             fGET<TileGEMM1, cublasdx::identity>(workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
             __syncthreads();
             if (!threadIdx.x) {
-              if (task.isPeerRemote()) {
+              if (topo == Topology::MIXED && task.isPeerRemote()) {
                 cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + task.syncIdx)};
                 const auto doTransfer = tileSync.fetch_add(1,cuda::memory_order_acq_rel) + 1 == (tilesN0 + tilesN1);
                 if (doTransfer) {
@@ -429,6 +433,7 @@ namespace flashmoe::processor
                 }
               }
               else {
+                // NVLINK (incl. multi-GPU) and local MIXED: flag home rank to run combine.
                 const auto prevBit = producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, nCoord);
                 const auto producerBit = static_cast<uint8_t>(prevBit == 0 ? 1 : 0);
                 const auto flagSignal = SignalPayload<PacketStage::last>{

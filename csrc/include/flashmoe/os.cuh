@@ -157,9 +157,10 @@ namespace flashmoe::os
     }
     __syncthreads();
     // Combine tasks
-    // ARCH5 NVLINK_ONLY: combine is fused into each GEMM1 CTA — do not schedule
-    // separate combine tasks (preserves full GEMM1 parallelism, steals no GEMM0 time).
-    if constexpr (topo != Topology::NVLINK_ONLY) {
+    // ARCH5/6 fused GEMM1→combine is 1-GPU only. Multi-GPU NVLINK must schedule
+    // combine like paper stock or home-rank outputs never land.
+    const bool fuseCombine = (topo == Topology::NVLINK_ONLY) && (ctx.world <= 1);
+    if (!fuseCombine) {
       for (uint i = threadIdx.x; i < E; i += threads) {
         const auto eCount = cute::min(eCs[i], EC);
         const auto eCt = cute::ceil_div(eCount, bM);
@@ -178,8 +179,8 @@ namespace flashmoe::os
           if (flagIdx >= ecSignalCount * E) {
             break;
           }
-          if constexpr (topo == Topology::NVLINK_ONLY) {
-            // ARCH5: GEMM1 owns combine + sense; final subscriber skips these flags.
+          if (fuseCombine) {
+            // ARCH5/6 1-GPU: GEMM1 owns combine + sense; final subscriber skips these flags.
             bitset.set(j);
             continue;
           }
@@ -262,9 +263,9 @@ namespace flashmoe::os
       subscriber::start<topo, subscriberCount, bM, ElementC>(symHeap, args, fSbSL);
     }
     __syncthreads();
-    // ARCH5 NVLINK: GEMM1 CTAs flip sense directly in ctx.consumerCombineBitMap;
-    // do not clobber with the unused subscriber smem mirror.
-    if constexpr (topo != Topology::NVLINK_ONLY) {
+    // ARCH5/6 1-GPU NVLINK: GEMM1 CTAs flip sense in ctx.consumerCombineBitMap;
+    // do not clobber with the unused subscriber smem mirror. Multi-GPU needs writeback.
+    if (!fuseCombine) {
       for (uint i = threadIdx.x; i < bScL; i += threads) {
         ctx.consumerCombineBitMap[i] = senseBitset[i];
       }

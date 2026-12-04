@@ -254,7 +254,7 @@ namespace flashmoe::moe
       static_cast<AccumType>(kArgs.swishAlpha), static_cast<AccumType>(kArgs.swishBeta),
       expertDown, biasDown, ctx.tokenIndices, moeOut, producerBM,
       ctx.consumerCombineBitMap, static_cast<uint>(kArgs.E), static_cast<uint>(ecTilesM),
-      stateNumber, symHeap, pA);
+      static_cast<uint>(ctx.world), stateNumber, symHeap, pA);
     __syncthreads();
     if (!threadIdx.x) {
       // for the next epoch
