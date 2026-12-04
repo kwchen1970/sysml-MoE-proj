@@ -160,8 +160,14 @@ namespace flashmoe::os
     // ARCH5/6 fused GEMM1→combine is 1-GPU only. Multi-GPU NVLINK must schedule
     // combine like paper stock or home-rank outputs never land.
     const bool fuseCombine = (topo == Topology::NVLINK_ONLY) && (ctx.world <= 1);
+    // BT-FUSE-2: multi-rank NVLINK fuses only local-expert tiles (tokens homed here);
+    // their combine flags are masked and their combine tasks are not counted.
+    const bool fuseLocal = (topo == Topology::NVLINK_ONLY) && (ctx.world > 1);
     if (!fuseCombine) {
       for (uint i = threadIdx.x; i < E; i += threads) {
+        if (fuseLocal && eL[i].epRank == ctx.epRank) {
+          continue;
+        }
         const auto eCount = cute::min(eCs[i], EC);
         const auto eCt = cute::ceil_div(eCount, bM);
         atomicAdd_block(taskBound, eCt * tilesN1);
@@ -185,6 +191,10 @@ namespace flashmoe::os
             continue;
           }
           const auto expertIdx = (flagIdx % nRows) / ecTilesM;
+          if (fuseLocal && eL[expertIdx].epRank == ctx.epRank) {
+            bitset.set(j);
+            continue;
+          }
           const bool isRemote = eL[expertIdx].isRemote;
           const auto tileRowIdx = (flagIdx % nRows) % ecTilesM;
           const auto tileColIdx = flagIdx / nRows;

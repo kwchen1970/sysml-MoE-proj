@@ -267,7 +267,8 @@ namespace flashmoe::processor
              BitSet* __restrict__ const& consumerCombineBitMap, // ARCH5 sense flips
              const uint& /*E*/,
              const uint& ecTilesM,
-             const uint& world, // ARCH6 fuse is 1-GPU-only; multi-GPU needs paper combine path
+             const uint& world,
+             const uint& epRank,
              const uint8_t& stateNumber,
              const Heap& symHeap, const ProcessorArgs& pA) {
     static_assert(sizeof(Task) % sizeof(uint4) == 0 && alignof(Task) % alignof(uint4) == 0);
@@ -380,11 +381,13 @@ namespace flashmoe::processor
           constexpr int Arch = TileGEMM1::TileArch::value;
           const auto mCoord = task.tileIdx / tilesN1;
           const auto nCoord = task.tileIdx % tilesN1;
-          // ARCH6 smem-fuse combine is correct only for world==1 (all tokens/experts local).
-          // On multi-GPU NVLINK it wrote into the compute rank's moeOutput with home-rank
-          // token indices (~97% error vs reference). Fall back to paper flag+combine path.
-          const bool fuseCombine = (topo == Topology::NVLINK_ONLY) && (world <= 1);
-          if (fuseCombine) {
+          // tokenIndices/moeOutput are this rank's, so the smem fuse is valid only for tiles whose
+          // tokens are homed here (localPeerIdx == epRank). Remote-home tiles take the paper
+          // flag+combine path; os.cuh masks exactly the local-expert combine flags to match.
+          const bool fuseAll = (topo == Topology::NVLINK_ONLY) && (world <= 1);
+          const bool fuseLocal = (topo == Topology::NVLINK_ONLY) && (world > 1)
+            && (task.localPeerIdx() == epRank);
+          if (fuseAll || fuseLocal) {
             // ARCH6: GEMM1 C stays in smem → combine with SkipGmemLoad (no staging round-trip).
             fGET<TileGEMM1, cublasdx::identity, Element, Element, false>(
               workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
@@ -394,7 +397,10 @@ namespace flashmoe::processor
             const auto tileCoord = cute::make_coord(cute::_0{}, nCoord);
             combine<bM, bN, Arch, threads, combineMode, true>(S, H, workspace, tokenIds, moeOutput,
               static_cast<const Element*>(nullptr), task.tileSize(), tileCoord);
-            if (!threadIdx.x) {
+            // Multi-rank local tiles are always fused (static expert placement), so their
+            // producer/consumer sense bits are never read; flipping the consumer word here would
+            // race the OS smem->gmem sense writeback.
+            if (fuseAll && !threadIdx.x) {
               const auto prevBit = producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, nCoord);
               const auto producerBit = static_cast<uint8_t>(prevBit == 0 ? 1 : 0);
               producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, nCoord) = producerBit;
