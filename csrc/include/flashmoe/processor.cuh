@@ -12,6 +12,7 @@
 
 #include "combine.cuh" //  combine function
 #include "infra/bitset.cuh"
+#include "infra/bt_diag.cuh"
 #include "infra/constants.cuh"
 #include "infra/packed.cuh"
 #include "infra/signal.cuh"
@@ -428,7 +429,7 @@ namespace flashmoe::processor
                   const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
                   nvshmem_putmem_signal_nbi(task.rcData + symOffset,
                                             task.cData[1] + symOffset,
-                                            static_cast<size_t>(task.tileSize() * H) * sizeof(Element),
+                                            btDiagScale(static_cast<size_t>(task.tileSize() * H) * sizeof(Element), BT_DIAG_RETURN_PCT),
                                             task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
                 }
               }

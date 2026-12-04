@@ -11,6 +11,7 @@
 #include <cuda/ptx>
 #include <nvshmem.h>
 
+#include "infra/bt_diag.cuh"
 #include "infra/heap.cuh"
 #include "infra/math.cuh"
 #include "infra/packed.cuh"
@@ -193,7 +194,7 @@ namespace flashmoe
               nvshmem_putmem_signal_nbi(
                 symHeap.advance<0, 1>(epRank, lI.expertLocalIdx),
                 peerHeap,
-                sizeof(VectorElement) * routedTokens * vH,
+                btDiagScale(sizeof(VectorElement) * routedTokens * vH, BT_DIAG_DISPATCH_PCT),
                 signals + flagOffset,
                 cuda::std::bit_cast<uint64_t>(sigPayload),
                 NVSHMEM_SIGNAL_SET,
