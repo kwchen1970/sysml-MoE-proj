@@ -79,6 +79,87 @@ namespace flashmoe::processor
     }
   }
 
+  // GEMM0 smem footprint (mirrors moe::kernelSMEM), which bounds the kernel smem from below.
+  template <MLPMatmulType mt, typename TileGEMM0, typename Element>
+  consteval int gemm0Bytes() {
+    constexpr int bM = cute::get<0>(typename TileGEMM0::TileShape{});
+    constexpr int bN = cute::get<1>(typename TileGEMM0::TileShape{});
+    constexpr int ab = (mt == MLPMatmulType::gated && bN <= 64)
+      ? TileGEMM0::SharedSizeABGated::value : TileGEMM0::SharedSizeAB::value;
+    constexpr int c = static_cast<int>(sizeof(Element)) * bM * bN;
+    constexpr int cache = (mt == MLPMatmulType::gated && bN > 64) ? c : 0;
+    return (ab > c ? ab : c) + cache;
+  }
+
+  // BT-GEMM-2 GEMM1 tile: CuTe SM80 mainloop with as many stages as the GEMM0 footprint allows.
+  template <MLPMatmulType mt, typename TileGEMM0, typename TileGEMM1, typename Element>
+  using Sm80G1 = tile::sm80::Cfg<Element,
+    cute::get<0>(typename TileGEMM1::TileShape{}), cute::get<1>(typename TileGEMM1::TileShape{}),
+    tile::sm80::stagesFor<Element, cute::get<0>(typename TileGEMM1::TileShape{}),
+      cute::get<1>(typename TileGEMM1::TileShape{}), false>(gemm0Bytes<mt, TileGEMM0, Element>()),
+    false>;
+
+  template <typename TileGEMM, typename Element>
+  using Sm80G0Gated = tile::sm80::Cfg<Element,
+    cute::get<0>(typename TileGEMM::TileShape{}), cute::get<1>(typename TileGEMM::TileShape{}),
+    tile::sm80::stagesFor<Element, cute::get<0>(typename TileGEMM::TileShape{}),
+      cute::get<1>(typename TileGEMM::TileShape{}), true>(TileGEMM::SharedSizeABGated::value),
+    true>;
+
+  // BT-GEMM-2: act(A·Bᵀ + bias) on the CuTe SM80 mainloop. !WriteGmem leaves C in workspace as a dense
+  // row-major [bM][bN] tile (the layout the fused combine reads).
+  template <
+    typename C,
+    typename Activation,
+    typename Element,
+    bool WriteGmem = true
+  >
+  __forceinline__ __device__
+  void fGET_sm80(void* __restrict__ const& workspace,
+                 const Element* __restrict__ const& a,
+                 const Element* __restrict__ const& b,
+                 Element* __restrict__ const& c,
+                 const Element* __restrict__ const& bias,
+                 const int& M, const int& N, const int& K, const int& tileIdx) {
+    using namespace cute;
+    using BM = Int<C::BM>;
+    using BN = Int<C::BN>;
+    const int tilesN = N / BN{};
+    const int mt = tileIdx / tilesN;
+    const int nt = tileIdx % tilesN;
+    auto acc = tile::sm80::accumulator<C>();
+    const auto gA = tile::sm80::gTileA<C>(a, M, K, mt);
+    const auto gB = tile::sm80::gTileB<C>(b, N, K, nt);
+    tile::sm80::mainloop<C>(workspace, gA, gB, gB, acc, acc, K / tile::sm80::BK);
+    typename C::MMA mma;
+    auto thrMma = mma.get_slice(threadIdx.x);
+    constexpr Activation act{};
+    const auto mD = make_tensor(make_gmem_ptr(bias), make_shape(M, N), make_stride(_0{}, _1{}));
+    const auto tCgD = thrMma.partition_C(local_tile(mD, Shape<BM, BN>{}, make_coord(mt, nt)));
+    using E2 = cuda::std::conditional_t<cuda::std::is_same_v<Element, __half>, __half2, __nv_bfloat162>;
+    constexpr Converter<float2, E2> load2{};
+    constexpr Converter<E2, float2> store2{};
+    auto epilogue = [&](auto& tCC) {
+      CUTE_UNROLL
+      for (int i = 0; i < size(acc); i += 2) {
+        const float2 bv = load2(*reinterpret_cast<const E2*>(&tCgD(i)));
+        *reinterpret_cast<E2*>(&tCC(i)) = store2(make_float2(act(acc(i) + bv.x), act(acc(i + 1) + bv.y)));
+      }
+    };
+    if constexpr (WriteGmem) {
+      auto mC = make_tensor(make_gmem_ptr(c), make_shape(M, N), make_stride(N, _1{}));
+      auto tCgC = thrMma.partition_C(local_tile(mC, Shape<BM, BN>{}, make_coord(mt, nt)));
+      epilogue(tCgC);
+    }
+    else {
+      auto sC = make_tensor(make_smem_ptr(static_cast<Element*>(workspace)),
+        Layout<Shape<BM, BN>, Stride<BN, _1>>{});
+      auto tCsC = thrMma.partition_C(sC);
+      epilogue(tCsC);
+      __syncthreads();
+    }
+  }
+
   template <
     typename TileGEMM,
     typename Activation,
@@ -107,7 +188,42 @@ namespace flashmoe::processor
     // bN<=64: shared-A (two accumulators fit). Wider tiles: classic two-pass.
     // NCU10: ElementC reg-resident silu(gate) frees gateCache; spend that smem
     // on GEMM0 pS=2 (wired in flashmoe.cu) to deepen the async K pipeline.
-    if constexpr (BN{} <= 64) {
+    if constexpr (BN{} <= 64 && cuda::std::is_same_v<Element, ElementC> &&
+      tile::sm80::enabled<Element, TileGEMM::TileArch::value, TileGEMM::Threads::value>) {
+      // BT-GEMM-2: shared-A gated tile on the CuTe SM80 mainloop (A fragment feeds gate and up MMAs).
+      using namespace cute;
+      using C = Sm80G0Gated<TileGEMM, Element>;
+      const int tilesN = N / BN{};
+      const int mt = tileIdx / tilesN;
+      const int nt = tileIdx % tilesN;
+      auto accGate = tile::sm80::accumulator<C>();
+      auto accUp = tile::sm80::accumulator<C>();
+      const auto gA = tile::sm80::gTileA<C>(a, M, K, mt);
+      const auto gBg = tile::sm80::gTileB<C>(b, N, K, nt);
+      const auto gBu = tile::sm80::gTileB<C>(bV, N, K, nt);
+      tile::sm80::mainloop<C>(workspace, gA, gBg, gBu, accGate, accUp, K / tile::sm80::BK);
+      typename C::MMA mma;
+      auto thrMma = mma.get_slice(threadIdx.x);
+      const auto mDg = make_tensor(make_gmem_ptr(bias), make_shape(M, N), make_stride(_0{}, _1{}));
+      const auto mDu = make_tensor(make_gmem_ptr(biasV), make_shape(M, N), make_stride(_0{}, _1{}));
+      const auto tCgDg = thrMma.partition_C(local_tile(mDg, Shape<BM, BN>{}, make_coord(mt, nt)));
+      const auto tCgDu = thrMma.partition_C(local_tile(mDu, Shape<BM, BN>{}, make_coord(mt, nt)));
+      auto mC = make_tensor(make_gmem_ptr(c), make_shape(M, N), make_stride(N, _1{}));
+      auto tCgC = thrMma.partition_C(local_tile(mC, Shape<BM, BN>{}, make_coord(mt, nt)));
+      using E2 = cuda::std::conditional_t<cuda::std::is_same_v<Element, __half>, __half2, __nv_bfloat162>;
+      constexpr Converter<float2, E2> load2{};
+      constexpr Converter<E2, float2> store2{};
+      CUTE_UNROLL
+      for (int i = 0; i < size(accGate); i += 2) {
+        const float2 bg = load2(*reinterpret_cast<const E2*>(&tCgDg(i)));
+        const float2 bu = load2(*reinterpret_cast<const E2*>(&tCgDu(i)));
+        // silu(gate) rounds to ElementC before the multiply, as in the cuBLASDx path
+        const float2 ga = load2(store2(make_float2(swishAlpha * act((accGate(i) + bg.x) * swishBeta),
+          swishAlpha * act((accGate(i + 1) + bg.y) * swishBeta))));
+        *reinterpret_cast<E2*>(&tCgC(i)) = store2(make_float2((accUp(i) + bu.x) * ga.x,
+          (accUp(i + 1) + bu.y) * ga.y));
+      }
+    } else if constexpr (BN{} <= 64) {
       auto accGate = BLAS::suggest_accumulator();
       auto accUp = BLAS::suggest_accumulator();
       tileMainloop.gated(workspace, a, b, bV, accGate, accUp, M, N, K, tileCoord);
@@ -285,6 +401,7 @@ namespace flashmoe::processor
     }
     __syncthreads();
     using SQT = cuda::std::underlying_type_t<flashmoe::ReadySignal>;
+    constexpr bool kSm80G1 = tile::sm80::enabled<Element, TileGEMM1::TileArch::value, threads>;
     constexpr auto taskWidth = sizeof(Task) / sizeof(uint4);
     const size_t expertWeightSize = static_cast<size_t>(I) * H;
     static_assert(taskWidth > 0 && taskWidth < WARP_SIZE);
@@ -386,8 +503,14 @@ namespace flashmoe::processor
           const bool fuseCombine = (topo == Topology::NVLINK_ONLY) && (world <= 1);
           if (fuseCombine) {
             // ARCH6: GEMM1 C stays in smem → combine with SkipGmemLoad (no staging round-trip).
-            fGET<TileGEMM1, cublasdx::identity, Element, Element, false>(
-              workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
+            if constexpr (kSm80G1) {
+              fGET_sm80<Sm80G1<mt, TileGEMM0, TileGEMM1, Element>, cublasdx::identity, Element, false>(
+                workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
+            }
+            else {
+              fGET<TileGEMM1, cublasdx::identity, Element, Element, false>(
+                workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
+            }
             const auto tokenBatchStart = static_cast<uint>(mCoord) * static_cast<uint>(bM);
             const auto* __restrict__ tokenIds = tokenIndices
               + (static_cast<size_t>(task.expertIdx()) * roundEC + tokenBatchStart);
@@ -410,7 +533,13 @@ namespace flashmoe::processor
             }
           }
           else {
-            fGET<TileGEMM1, cublasdx::identity>(workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
+            if constexpr (kSm80G1) {
+              fGET_sm80<Sm80G1<mt, TileGEMM0, TileGEMM1, Element>, cublasdx::identity>(
+                workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
+            }
+            else {
+              fGET<TileGEMM1, cublasdx::identity>(workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
+            }
             __syncthreads();
             if (!threadIdx.x) {
               if (topo == Topology::MIXED && task.isPeerRemote()) {

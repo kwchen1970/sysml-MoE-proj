@@ -516,4 +516,207 @@ namespace flashmoe::tile
     }
   };
 }
+
+// BT-GEMM-2: CuTe SM80 multistage mainloop (cp.async into swizzled K-major smem, ldmatrix with
+// smem->rmem double buffering, P-1 k-tiles in flight during the MMAs, one barrier per k-tile).
+// Gated: the A fragment is loaded once per k-block and feeds both gate and up MMAs.
+// 2x2 warps (128 threads), bK=32. A is [M][K], B is [N][K] (K contiguous), as in CollectiveMainloop.
+namespace flashmoe::tile::sm80
+{
+  template <typename Element> struct Types;
+  template <> struct Types<__nv_bfloat16> {
+    using T = cutlass::bfloat16_t;
+    using MMAOp = cute::SM80_16x8x16_F32BF16BF16F32_TN;
+  };
+  template <> struct Types<__half> {
+    using T = cutlass::half_t;
+    using MMAOp = cute::SM80_16x8x16_F32F16F16F32_TN;
+  };
+
+  template <typename Element, int Arch, int threads>
+  constexpr bool enabled = Arch >= 800 && threads == 128 &&
+    (cuda::std::is_same_v<Element, __nv_bfloat16> || cuda::std::is_same_v<Element, __half>);
+
+  constexpr int BK = 32;
+
+  // deepest pipeline (<= 4 stages) whose A + B stages fit in budget bytes
+  template <typename Element, int BM, int BN, bool gated>
+  consteval int stagesFor(const int budget) {
+    const int perStage = (BM + (gated ? 2 : 1) * BN) * BK * static_cast<int>(sizeof(Element));
+    const int s = budget / perStage;
+    return s >= 4 ? 4 : s;
+  }
+
+  template <typename Element, int BM_, int BN_, int STAGES_, bool GATED_>
+  struct Cfg {
+    static_assert(STAGES_ >= 2);
+    using T = typename Types<Element>::T;
+    static constexpr int BM = BM_, BN = BN_, kStages = STAGES_;
+    static constexpr bool kGated = GATED_;
+    static constexpr int kThreads = 128;
+    using SmemAtom = decltype(cute::composition(cute::Swizzle<2, 3, 3>{},
+      cute::Layout<cute::Shape<cute::_8, cute::_32>, cute::Stride<cute::_32, cute::_1>>{}));
+    using SmemA = decltype(cute::tile_to_shape(SmemAtom{},
+      cute::make_shape(cute::Int<BM>{}, cute::Int<BK>{}, cute::Int<kStages>{})));
+    using SmemB = decltype(cute::tile_to_shape(SmemAtom{},
+      cute::make_shape(cute::Int<BN>{}, cute::Int<BK>{}, cute::Int<kStages>{})));
+    using G2S = decltype(cute::make_tiled_copy(
+      cute::Copy_Atom<cute::SM80_CP_ASYNC_CACHEGLOBAL<cute::uint128_t>, T>{},
+      cute::Layout<cute::Shape<cute::Int<kThreads / (BK / 8)>, cute::Int<BK / 8>>,
+                   cute::Stride<cute::Int<BK / 8>, cute::_1>>{},
+      cute::Layout<cute::Shape<cute::_1, cute::_8>>{}));
+    using MMA = decltype(cute::make_tiled_mma(typename Types<Element>::MMAOp{},
+      cute::Layout<cute::Shape<cute::_2, cute::_2, cute::_1>>{},
+      cute::Tile<cute::_32, cute::_32, cute::_16>{}));
+    using S2R = cute::Copy_Atom<cute::SM75_U32x4_LDSM_N, T>;
+    static constexpr int kSmemA = cute::cosize_v<SmemA>;
+    static constexpr int kSmemB = cute::cosize_v<SmemB>;
+    static constexpr int kSmemBytes = (kSmemA + (kGated ? 2 : 1) * kSmemB) * static_cast<int>(sizeof(T));
+  };
+
+  template <class C>
+  __device__ __forceinline__
+  auto accumulator() {
+    return cute::partition_fragment_C(typename C::MMA{}, cute::Shape<cute::Int<C::BM>, cute::Int<C::BN>>{});
+  }
+
+  // (BM, BK, k) tile of row-major [M][K]
+  template <class C, typename Element>
+  __device__ __forceinline__
+  auto gTileA(const Element* __restrict__ const& p, const int& M, const int& K, const int& mt) {
+    using T = typename C::T;
+    const auto m = cute::make_tensor(cute::make_gmem_ptr(reinterpret_cast<const T*>(p)),
+      cute::make_shape(M, K), cute::make_stride(K, cute::_1{}));
+    return cute::local_tile(m, cute::make_shape(cute::Int<C::BM>{}, cute::Int<BK>{}), cute::make_coord(mt, cute::_));
+  }
+
+  // (BN, BK, k) tile of [N][K]
+  template <class C, typename Element>
+  __device__ __forceinline__
+  auto gTileB(const Element* __restrict__ const& p, const int& N, const int& K, const int& nt) {
+    using T = typename C::T;
+    const auto m = cute::make_tensor(cute::make_gmem_ptr(reinterpret_cast<const T*>(p)),
+      cute::make_shape(N, K), cute::make_stride(K, cute::_1{}));
+    return cute::local_tile(m, cute::make_shape(cute::Int<C::BN>{}, cute::Int<BK>{}), cute::make_coord(nt, cute::_));
+  }
+
+  // Leaves all cp.async groups drained and the CTA synchronized, so workspace is reusable on return.
+  template <class C, class GA, class GB, class Acc>
+  __device__ __forceinline__
+  void mainloop(void* __restrict__ const& workspace, const GA& gA, const GB& gB0, const GB& gB1,
+                Acc& acc0, Acc& acc1, const int& kTiles) {
+    using namespace cute;
+    using T = typename C::T;
+    constexpr bool G = C::kGated;
+    constexpr int P = C::kStages;
+    auto* __restrict__ smem = static_cast<T*>(workspace);
+    Tensor sA = make_tensor(make_smem_ptr(smem), typename C::SmemA{});
+    Tensor sB0 = make_tensor(make_smem_ptr(smem + C::kSmemA), typename C::SmemB{});
+    Tensor sB1 = make_tensor(make_smem_ptr(smem + C::kSmemA + C::kSmemB), typename C::SmemB{});
+
+    typename C::G2S g2s;
+    auto thrG2S = g2s.get_slice(threadIdx.x);
+    Tensor tAgA = thrG2S.partition_S(gA);
+    Tensor tAsA = thrG2S.partition_D(sA);
+    Tensor tBgB0 = thrG2S.partition_S(gB0);
+    Tensor tBsB0 = thrG2S.partition_D(sB0);
+    Tensor tBgB1 = thrG2S.partition_S(gB1);
+    Tensor tBsB1 = thrG2S.partition_D(sB1);
+
+    typename C::MMA mma;
+    auto thrMma = mma.get_slice(threadIdx.x);
+    Tensor tCrA = thrMma.partition_fragment_A(sA(_, _, 0));
+    Tensor tCrB0 = thrMma.partition_fragment_B(sB0(_, _, 0));
+    Tensor tCrB1 = thrMma.partition_fragment_B(sB1(_, _, 0));
+
+    auto s2rA = make_tiled_copy_A(typename C::S2R{}, mma);
+    auto thrS2rA = s2rA.get_slice(threadIdx.x);
+    Tensor tXsA = thrS2rA.partition_S(sA);
+    Tensor tXrA = thrS2rA.retile_D(tCrA);
+    auto s2rB = make_tiled_copy_B(typename C::S2R{}, mma);
+    auto thrS2rB = s2rB.get_slice(threadIdx.x);
+    Tensor tXsB0 = thrS2rB.partition_S(sB0);
+    Tensor tXrB0 = thrS2rB.retile_D(tCrB0);
+    Tensor tXsB1 = thrS2rB.partition_S(sB1);
+    Tensor tXrB1 = thrS2rB.retile_D(tCrB1);
+
+    clear(acc0);
+    if constexpr (G) {
+      clear(acc1);
+    }
+
+    int kNext = 0;
+    int kCount = kTiles;
+    CUTE_UNROLL
+    for (int p = 0; p < P - 1; ++p) {
+      if (kCount > 0) {
+        copy(g2s, tAgA(_, _, _, kNext), tAsA(_, _, _, p));
+        copy(g2s, tBgB0(_, _, _, kNext), tBsB0(_, _, _, p));
+        if constexpr (G) {
+          copy(g2s, tBgB1(_, _, _, kNext), tBsB1(_, _, _, p));
+        }
+      }
+      cp_async_fence();
+      --kCount;
+      ++kNext;
+    }
+
+    int rd = 0;
+    int wr = P - 1;
+    Tensor tXsA_p = tXsA(_, _, _, rd);
+    Tensor tXsB0_p = tXsB0(_, _, _, rd);
+    Tensor tXsB1_p = tXsB1(_, _, _, rd);
+    constexpr int KB = size<2>(tCrA);
+    static_assert(KB > 1);
+    cp_async_wait<P - 2>();
+    __syncthreads();
+    copy(s2rA, tXsA_p(_, _, Int<0>{}), tXrA(_, _, Int<0>{}));
+    copy(s2rB, tXsB0_p(_, _, Int<0>{}), tXrB0(_, _, Int<0>{}));
+    if constexpr (G) {
+      copy(s2rB, tXsB1_p(_, _, Int<0>{}), tXrB1(_, _, Int<0>{}));
+    }
+
+    CUTE_NO_UNROLL
+    while (kCount > -(P - 1)) {
+      CUTE_UNROLL
+      for (int kb = 0; kb < KB; ++kb) {
+        if (kb == KB - 1) {
+          tXsA_p = tXsA(_, _, _, rd);
+          tXsB0_p = tXsB0(_, _, _, rd);
+          if constexpr (G) {
+            tXsB1_p = tXsB1(_, _, _, rd);
+          }
+          cp_async_wait<P - 2>();
+          __syncthreads();
+        }
+        const int kbn = (kb + 1) % KB;
+        copy(s2rA, tXsA_p(_, _, kbn), tXrA(_, _, kbn));
+        copy(s2rB, tXsB0_p(_, _, kbn), tXrB0(_, _, kbn));
+        if constexpr (G) {
+          copy(s2rB, tXsB1_p(_, _, kbn), tXrB1(_, _, kbn));
+        }
+        if (kb == 0) {
+          if (kCount > 0) {
+            copy(g2s, tAgA(_, _, _, kNext), tAsA(_, _, _, wr));
+            copy(g2s, tBgB0(_, _, _, kNext), tBsB0(_, _, _, wr));
+            if constexpr (G) {
+              copy(g2s, tBgB1(_, _, _, kNext), tBsB1(_, _, _, wr));
+            }
+          }
+          cp_async_fence();
+          --kCount;
+          ++kNext;
+          wr = rd;
+          rd = (rd == P - 1) ? 0 : rd + 1;
+        }
+        gemm(mma, tCrA(_, _, kb), tCrB0(_, _, kb), acc0);
+        if constexpr (G) {
+          gemm(mma, tCrA(_, _, kb), tCrB1(_, _, kb), acc1);
+        }
+      }
+    }
+    cp_async_wait<0>();
+    __syncthreads();
+  }
+}
 #endif //FLASHMOE_TILE_CUH
