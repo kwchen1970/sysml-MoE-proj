@@ -25,6 +25,24 @@ namespace flashmoe::dedup {
   // phase 1: winner[N][t] = lowest expert index (within node N) that routes token t
   // phase 2: owners claim a dense position in their expert's segment
   // phase 3: non-owners resolve a reference to the winner's row
+  __device__ __forceinline__
+  void awaitTurn(const Params& dd, const int node, const int eNode) {
+    if (dd.ordered) {
+      cuda::atomic_ref<uint32_t, cuda::thread_scope_device> seq{dd.putSeq[node]};
+      while (seq.load(cuda::memory_order_acquire) != static_cast<uint32_t>(eNode)) {
+      }
+    }
+  }
+
+  __device__ __forceinline__
+  void passTurn(const Params& dd, const int node) {
+    if (dd.ordered) {
+      __threadfence();
+      cuda::atomic_ref<uint32_t, cuda::thread_scope_device> seq{dd.putSeq[node]};
+      seq.fetch_add(1U, cuda::memory_order_release);
+    }
+  }
+
   template <int phase>
   __global__ void mapKernel(const TPS* __restrict__ tps, const int* __restrict__ counts,
                             const Params dd, const int EC, const int roundEC) {
@@ -68,12 +86,15 @@ namespace flashmoe::dedup {
     const size_t nW = static_cast<size_t>(dd.nodes) * dd.S;
     const size_t nM = static_cast<size_t>(dd.nodes) * dd.metaWords;
     const size_t stride = static_cast<size_t>(gridDim.x) * blockDim.x;
-    for (size_t i = blockIdx.x * static_cast<size_t>(blockDim.x) + threadIdx.x; i < nW + nM; i += stride) {
+    for (size_t i = blockIdx.x * static_cast<size_t>(blockDim.x) + threadIdx.x; i < nW + nM + dd.nodes; i += stride) {
       if (i < nW) {
         dd.winner[i] = 0xFFFFFFFFU;
       }
-      else {
+      else if (i < nW + nM) {
         dd.metaSend[i - nW] = 0U;
+      }
+      else {
+        dd.putSeq[i - nW - nM] = 0U;
       }
     }
   }

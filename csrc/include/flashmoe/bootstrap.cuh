@@ -396,6 +396,9 @@ namespace flashmoe {
             mirrors[n] = epRankToGlobalRank[n * nodeSize + (args.epRank % nodeSize)];
           }
           CHECK_CUDA(cudaMallocAsync(&ddp.mirrorPe, sizeof(int) * nodes, stream));
+          CHECK_CUDA(cudaMallocAsync(&ddp.putSeq, sizeof(uint32_t) * nodes, stream));
+          CHECK_CUDA(cudaMemsetAsync(ddp.putSeq, 0, sizeof(uint32_t) * nodes, stream));
+          ddp.ordered = std::getenv("BT_DEDUP_ORDER") ? std::atoi(std::getenv("BT_DEDUP_ORDER")) != 0 : 1;
           CHECK_CUDA(cudaMallocAsync(&ddp.fwdCnt, sizeof(uint32_t) * (nodes - 1) * epn, stream));
           CHECK_CUDA(cudaMemsetAsync(ddp.fwdCnt, 0, sizeof(uint32_t) * (nodes - 1) * epn, stream));
           CHECK_CUDA(cudaMemcpyAsync(ddp.mirrorPe, mirrors.data(), sizeof(int) * nodes, cudaMemcpyHostToDevice, stream));
@@ -551,6 +554,7 @@ namespace flashmoe {
       CHECK_CUDA(cudaFreeAsync(ctx.dd.posOf, stream));
       CHECK_CUDA(cudaFreeAsync(ctx.dd.mirrorPe, stream));
       CHECK_CUDA(cudaFreeAsync(ctx.dd.fwdCnt, stream));
+      CHECK_CUDA(cudaFreeAsync(ctx.dd.putSeq, stream));
       CHECK_CUDA(cudaStreamSynchronize(stream));
       nvshmem_free(ctx.dd.send);
       nvshmem_free(ctx.dd.recv);
