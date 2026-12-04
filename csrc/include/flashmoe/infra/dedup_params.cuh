@@ -19,6 +19,7 @@ namespace flashmoe::dedup {
     uint32_t* winner = nullptr;           // local [nodes, S]
     uint32_t* posOf = nullptr;            // local [nodes, S]
     int* mirrorPe = nullptr;              // device [nodes]
+    uint32_t* fwdCnt = nullptr;           // local [(nodes - 1), epn], self-resetting
     uint32_t metaWords = 0;               // epn * (2 + roundEC)
     uint32_t S = 0;
     uint16_t nodeSize = 0;
