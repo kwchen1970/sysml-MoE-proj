@@ -11,6 +11,7 @@
 #include <cuda/ptx>
 #include <nvshmem.h>
 
+#include "infra/dedup_params.cuh"
 #include "infra/heap.cuh"
 #include "infra/math.cuh"
 #include "infra/packed.cuh"
@@ -43,7 +44,8 @@ namespace flashmoe
                 uint* __restrict__ const& dispatchSync, // [E]
                 const PEL* __restrict__ const& expertLookupInfo, // [E]
                 cuda::std::byte* __restrict__ const& workspace, // shared memory
-                const uint16_t& stateNumber) {
+                const uint16_t& stateNumber,
+                const dedup::Params& dd) {
     // Assumptions are below:
     // workspace is in shared memory;
     // ceil(EC / bM) * num_local_experts <= UINT16_MAX
@@ -56,6 +58,22 @@ namespace flashmoe
     }
     const int lBid = static_cast<int>(blockIdx.x) % superBlockSize;
     const bool isLeader = !lBid && !threadIdx.x;
+    const bool ddOn = topo == Topology::MIXED && dd.enabled;
+    const int ddEpn = dd.epn;
+    if (ddOn && blockIdx.x == 0 && !threadIdx.x) {
+      const auto sp = cuda::std::bit_cast<uint64_t>(SignalPayload<PacketStage::initial>{0U, 0U, stateNumber});
+      for (int n = 0; n < dd.nodes; ++n) {
+        if (n == dd.myNode) {
+          continue;
+        }
+        const auto sl = dedup::srcSlot(dd.myNode, n);
+        nvshmem_putmem_signal_nbi(dd.metaRecv + static_cast<size_t>(sl) * dd.metaWords,
+          dd.metaSend + static_cast<size_t>(n) * dd.metaWords,
+          sizeof(uint32_t) * dd.metaWords,
+          dd.sig + static_cast<size_t>(sl) * (ddEpn + 1) + ddEpn,
+          sp, NVSHMEM_SIGNAL_SET, dd.mirrorPe[n]);
+      }
+    }
     /// Populate Data Structures
     size_t offset = 0;
     auto* __restrict__ enL = reinterpret_cast<PEL*>(workspace);
@@ -102,12 +120,20 @@ namespace flashmoe
     const auto tokenIds = make_tensor(cute::make_gmem_ptr(_tokenIds),
       cute::make_layout(cute::make_shape(E, roundEC), cute::LayoutRight{}));
     static_assert(batch >= 1 && bM % batch == 0);
+    uint32_t rRef[batch];
     for (int expertIdx = superBlockIdx; expertIdx < E; expertIdx += numSuperBlocks) {
       const auto lI = expertLookup[expertIdx];
       const auto flagOffset = epRank * lI.nLocalExperts + lI.expertLocalIdx;
       // note that for DropTokens:no, we set EC to be the entire sequence length (S) to accommodate the worst-case
       const auto routedTokens = cute::min(lI.eC, EC);
-      auto* __restrict__ peerHeap = reinterpret_cast<VectorElement*>(topo == Topology::MIXED && lI.isRemote ?
+      const bool ddE = ddOn && lI.isRemote;
+      const int ddNode = ddE ? expertIdx / ddEpn : 0;
+      const int ddENode = ddE ? expertIdx - ddNode * ddEpn : 0;
+      const uint32_t* __restrict__ ddRefs = ddE ? dd.metaSend + static_cast<size_t>(ddNode) * dd.metaWords +
+        2 * ddEpn + static_cast<size_t>(ddENode) * roundEC : nullptr;
+      auto* __restrict__ peerHeap = reinterpret_cast<VectorElement*>(ddE ?
+        dd.send + static_cast<size_t>(dedup::sendIndex(expertIdx, dd.myNode, ddEpn)) * roundEC * H * sizeof(Element) :
+        topo == Topology::MIXED && lI.isRemote ?
         symHeap.advance<0, 0>(lI.peer, lI.expertLocalIdx): lI.remoteSHeap +
         symHeap.advanceOffset<0, 1>(epRank, lI.expertLocalIdx));
       if (routedTokens) {
@@ -120,6 +146,9 @@ namespace flashmoe
             const auto v = tokenIds(expertIdx, lBid + (j + i * batch) * superBlockSize);
             // unpack
             rTID[j] = v.tokenIdx;
+            if (ddE) {
+              rRef[j] = ddRefs[lBid + (j + i * batch) * superBlockSize];
+            }
           }
           // Communicate these tokens
           // TODO For SM 90 and above, optimize the below using _TMA + warp splitting_
@@ -131,7 +160,10 @@ namespace flashmoe
           #pragma unroll
           for (int j = 0; j < batch; ++j) {
             const auto tokenIdx = rTID[j];
-            const auto intraIdx = lBid + (j + i * batch) * superBlockSize;
+            if (ddE && !(rRef[j] & dedup::OWN)) {
+              continue;
+            }
+            const auto intraIdx = ddE ? static_cast<int>(rRef[j] & 0xFFFFU) : lBid + (j + i * batch) * superBlockSize;
             auto* __restrict__ localPH = peerHeap + intraIdx * vH;
             const auto* __restrict__ aP = vTokens + tokenIdx * vH;
             // coalesced vectorized copy
@@ -148,13 +180,19 @@ namespace flashmoe
             if (j < residue) {
               const auto v = tokenIds(expertIdx, lBid + (j + trips * batch) * superBlockSize);
               rTID[j] = v.tokenIdx;
+              if (ddE) {
+                rRef[j] = ddRefs[lBid + (j + trips * batch) * superBlockSize];
+              }
             }
           }
           #pragma unroll
           for (int j = 0; j < batch; ++j) {
             if (j < residue) {
               const auto tokenIdx = rTID[j];
-              const auto intraIdx = lBid + (j + trips * batch) * superBlockSize;
+              if (ddE && !(rRef[j] & dedup::OWN)) {
+                continue;
+              }
+              const auto intraIdx = ddE ? static_cast<int>(rRef[j] & 0xFFFFU) : lBid + (j + trips * batch) * superBlockSize;
               auto* __restrict__ localPH = peerHeap + intraIdx * vH;
               const auto* __restrict__ aP = vTokens + tokenIdx * vH;
               for (int k = static_cast<int>(threadIdx.x); k < vH; k += threads) {
@@ -188,7 +226,23 @@ namespace flashmoe
               lI.pTTt,
               stateNumber
             };
-            if (topo == Topology::MIXED && lI.isRemote) {
+            if (ddE) {
+              const uint own = dd.metaSend[static_cast<size_t>(ddNode) * dd.metaWords + ddEpn + ddENode];
+              const int sl = dedup::srcSlot(dd.myNode, ddNode);
+              auto* sigAddr = dd.sig + static_cast<size_t>(sl) * (ddEpn + 1) + ddENode;
+              const auto ddPayload = cuda::std::bit_cast<uint64_t>(
+                SignalPayload<PacketStage::initial>{own, 0U, stateNumber});
+              if (own) {
+                nvshmem_putmem_signal_nbi(
+                  dd.recv + (static_cast<size_t>(sl) * ddEpn + ddENode) * roundEC * H * sizeof(Element),
+                  peerHeap, sizeof(VectorElement) * own * vH,
+                  sigAddr, ddPayload, NVSHMEM_SIGNAL_SET, dd.mirrorPe[ddNode]);
+              }
+              else {
+                nvshmemx_signal_op(sigAddr, ddPayload, NVSHMEM_SIGNAL_SET, dd.mirrorPe[ddNode]);
+              }
+            }
+            else if (topo == Topology::MIXED && lI.isRemote) {
               // do RDMA transfer + signal
               nvshmem_putmem_signal_nbi(
                 symHeap.advance<0, 1>(epRank, lI.expertLocalIdx),
@@ -219,6 +273,12 @@ namespace flashmoe
           // transmit signal via RDMA
           nvshmemx_signal_op(signals + flagOffset,
           cuda::std::bit_cast<uint64_t>(sigPayload), NVSHMEM_SIGNAL_SET, lI.pe);
+          if (ddE) {
+            const int sl = dedup::srcSlot(dd.myNode, ddNode);
+            nvshmemx_signal_op(dd.sig + static_cast<size_t>(sl) * (ddEpn + 1) + ddENode,
+              cuda::std::bit_cast<uint64_t>(SignalPayload<PacketStage::initial>{0U, 0U, stateNumber}),
+              NVSHMEM_SIGNAL_SET, dd.mirrorPe[ddNode]);
+          }
         }
         else {
           cuda::atomic_ref<uint64_t, cuda::thread_scope_system> sf{*(lI.remoteSFlags + flagOffset)};

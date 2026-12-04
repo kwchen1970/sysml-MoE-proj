@@ -8,6 +8,7 @@
 #include "infra/activation.cuh"
 
 #include "context.cuh"
+#include "dedup.cuh"
 #include "dispatch.cuh"
 #include "gate.cuh"
 #include "processor.cuh"
@@ -199,7 +200,8 @@ namespace flashmoe::moe
     const auto symHeap = Heap{
       ctx.symHeap, ctx.nLx, roundEC, kArgs.H, sizeof(DataType)
     };
-    const auto processors = gridDim.x - 1;
+    const uint ddF = (topo == Topology::MIXED && ctx.dd.enabled) ? ctx.dd.G * (ctx.dd.nodes - 1) : 0U;
+    const auto processors = gridDim.x - 1 - ddF;
     const auto dispatchProcessors = cute::max((processors * 5) / 8, 1); // EPI47: 62.5%
     const auto superBlockSize = min(dispatchSuperBlockSize(kArgs.E), dispatchProcessors);
     const auto dispatchBlocks = cuda::round_down(cute::min(superBlockSize * kArgs.E, MAX_DISPATCH_BLOCKS, dispatchProcessors), superBlockSize);
@@ -214,11 +216,20 @@ namespace flashmoe::moe
       return;
     }
     const auto stateNumber = ctx.stateNumbers[blockIdx.x];
+    if (topo == Topology::MIXED && blockIdx.x >= processors) {
+      dedup::forwardRole<threads, bM>(ctx.dd, symHeap, ctx.pel, ctx.epRank, ctx.nLx, kArgs.H,
+        roundEC, processors, stateNumber);
+      if (!threadIdx.x) {
+        ctx.stateNumbers[blockIdx.x] = sbs::next(stateNumber);
+      }
+      FLASHMOE_TRACE_FINISH();
+      return;
+    }
     if (blockIdx.x < dispatchBlocks) {
       // dispatch
       dispatch<topo, Config::Threads::value, bM, bN0>(kArgs.H, kArgs.E, symHeap, kArgs.EC, roundEC,
         ctx.epRank, ctx.world, superBlockSize, dispatchBlocks, tokens, ctx.signals, kArgs.expertCounts,
-        ctx.tokenIndices, ctx.dispatchSync, ctx.pel, flashWorkspace, stateNumber);
+        ctx.tokenIndices, ctx.dispatchSync, ctx.pel, flashWorkspace, stateNumber, ctx.dd);
     }
     const auto pA = processor::ProcessorArgs{
       ctx.statusQueue + blockIdx.x,
@@ -295,6 +306,13 @@ namespace flashmoe::moe
     }
     if constexpr (Config::CM::value == CombineMode::pair) {
       cudaMemsetAsync(ctx.scratchOut, 0, sizeof(typename Config::DType) * kArgs.S * static_cast<size_t>(kArgs.H), stream);
+    }
+    if constexpr (topo == Topology::MIXED) {
+      if (ctx.dd.enabled) {
+        const auto bM = cute::get<0>(typename Config::G0TS{});
+        const int roundEC = cute::ceil_div(ctx.EC, static_cast<uint>(bM)) * bM;
+        dedup::buildMaps(ctx.tokenIndices, kArgs.expertCounts, ctx.dd, ctx.E, ctx.EC, roundEC, stream);
+      }
     }
     forward<Config, a, topo><<<ctx.blocks, Config::Threads::value, ctx.smemSize, stream>>>(kArgs, ctx);
     if constexpr (Config::CM::value == CombineMode::pair) {

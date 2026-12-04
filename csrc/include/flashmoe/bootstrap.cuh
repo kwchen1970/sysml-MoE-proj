@@ -5,6 +5,7 @@
 #ifndef FLASHMOE_BOOTSTRAP_CUH
 #define FLASHMOE_BOOTSTRAP_CUH
 #include <algorithm>
+#include <cstdlib>
 #include <stdexcept>
 #include <vector>
 
@@ -23,6 +24,7 @@
 #include "infra/atomics.cuh"
 #include "infra/signal.cuh"
 #include "infra/heap.cuh"
+#include "infra/dedup_params.cuh"
 
 #if !defined(CHECK_CUDA)
 #  define CHECK_CUDA(e)                                      \
@@ -335,6 +337,67 @@ namespace flashmoe {
     static_assert(SignalConstants::sequenceStart == 0x01);
     CHECK_CUDA(cudaMemsetAsync(stateNumbers, 0x01, sizeof(uint8_t) * args.blocks, stream));
 
+
+    dedup::Params ddp{};
+    uint dedupForwarders = 0;
+    {
+      const char* env = std::getenv("BT_DEDUP");
+      const bool want = args.topo == Topology::MIXED && (env == nullptr || std::atoi(env) != 0);
+      if (want) {
+        const int nodeSize = nvshmem_team_n_pes(NVSHMEM_TEAM_SHARED_INDEX);
+        const int world = args.epWorld;
+        const int nLx = args.numLocalExperts;
+        bool ok = nodeSize > 0 && world % nodeSize == 0 && world / nodeSize >= 2 &&
+                  (static_cast<int>(args.numExperts) == world * nLx) &&
+                  args.elementBytes == 2 && (args.tokenDim * 2) % 16 == 0 &&
+                  (args.tokenDim * 2) / 16 <= static_cast<uint>(2 * args.threads);
+        if (ok) {
+          for (uint i = 0; i < args.numExperts; ++i) {
+            ok = ok && (expertToEpRank[i] == static_cast<int>(i) / nLx);
+          }
+          const int myNode = args.epRank / nodeSize;
+          for (int r = 0; r < world && ok; ++r) {
+            const bool local = nvshmem_ptr(sHeap, epRankToGlobalRank[r]) != nullptr;
+            ok = ok && (local == (r / nodeSize == myNode));
+          }
+        }
+        if (ok) {
+          const int nodes = world / nodeSize;
+          const int myNode = args.epRank / nodeSize;
+          const int epn = nodeSize * nLx;
+          const int E = static_cast<int>(args.numExperts);
+          const uint G = std::getenv("BT_DEDUP_G") ? std::atoi(std::getenv("BT_DEDUP_G")) : 8;
+          const uint metaWords = epn * (2 + roundEC);
+          ddp.nodeSize = nodeSize;
+          ddp.nodes = nodes;
+          ddp.myNode = myNode;
+          ddp.epn = epn;
+          ddp.G = G;
+          ddp.metaWords = metaWords;
+          ddp.S = args.sequenceLength;
+          const size_t rowBytes = static_cast<size_t>(args.tokenDim) * args.elementBytes;
+          ddp.send = static_cast<cuda::std::byte *>(nvshmem_malloc(static_cast<size_t>(E - epn) * roundEC * rowBytes));
+          ddp.recv = static_cast<cuda::std::byte *>(nvshmem_malloc(static_cast<size_t>(nodes - 1) * epn * roundEC * rowBytes));
+          ddp.metaSend = static_cast<uint32_t *>(nvshmem_malloc(sizeof(uint32_t) * nodes * metaWords));
+          ddp.metaRecv = static_cast<uint32_t *>(nvshmem_malloc(sizeof(uint32_t) * (nodes - 1) * metaWords));
+          ddp.sig = static_cast<uint64_t *>(nvshmem_calloc(static_cast<size_t>(nodes - 1) * (epn + 1), sizeof(uint64_t)));
+          if (!ddp.send || !ddp.recv || !ddp.metaSend || !ddp.metaRecv || !ddp.sig) {
+            throw std::runtime_error("failed to allocate dedup buffers via NVSHMEM");
+          }
+          CHECK_CUDA(cudaMallocAsync(&ddp.winner, sizeof(uint32_t) * nodes * args.sequenceLength, stream));
+          CHECK_CUDA(cudaMallocAsync(&ddp.posOf, sizeof(uint32_t) * nodes * args.sequenceLength, stream));
+          std::vector<int> mirrors(nodes);
+          for (int n = 0; n < nodes; ++n) {
+            mirrors[n] = epRankToGlobalRank[n * nodeSize + (args.epRank % nodeSize)];
+          }
+          CHECK_CUDA(cudaMallocAsync(&ddp.mirrorPe, sizeof(int) * nodes, stream));
+          CHECK_CUDA(cudaMemcpyAsync(ddp.mirrorPe, mirrors.data(), sizeof(int) * nodes, cudaMemcpyHostToDevice, stream));
+          CHECK_CUDA(cudaStreamSynchronize(stream));
+          ddp.enabled = 1;
+          dedupForwarders = G * (nodes - 1);
+        }
+      }
+    }
     CHECK_CUDA(cudaPeekAtLastError());
     expertParallelBookkeeping(expertToEpRank, epRankToGlobalRank, args.epWorld, args.myPE,
                               args.numExperts, args.numLocalExperts, sHeap, signals, pel, pli, eli, lxi, stream);
@@ -357,7 +420,7 @@ namespace flashmoe {
       .tokenIndices = tps,
       .scratchOut = scratchOut,
       .stateNumbers = stateNumbers,
-      .processors_v = cuda::fast_mod_div(processors),
+      .processors_v = cuda::fast_mod_div(processors - dedupForwarders),
       .blocks = args.blocks,
       .smemSize = args.smemSize,
       .S = args.sequenceLength,
@@ -372,7 +435,8 @@ namespace flashmoe {
       .world = args.epWorld,
       .epRank = args.epRank,
       .myPE = args.myPE,
-      .topo = args.topo
+      .topo = args.topo,
+      .dd = ddp
     };
   }
 
@@ -475,6 +539,17 @@ namespace flashmoe {
     CHECK_CUDA(cudaStreamSynchronize(stream));
     nvshmem_free(ctx.symHeap);
     nvshmem_free(ctx.signals);
+    if (ctx.dd.enabled) {
+      CHECK_CUDA(cudaFreeAsync(ctx.dd.winner, stream));
+      CHECK_CUDA(cudaFreeAsync(ctx.dd.posOf, stream));
+      CHECK_CUDA(cudaFreeAsync(ctx.dd.mirrorPe, stream));
+      CHECK_CUDA(cudaStreamSynchronize(stream));
+      nvshmem_free(ctx.dd.send);
+      nvshmem_free(ctx.dd.recv);
+      nvshmem_free(ctx.dd.metaSend);
+      nvshmem_free(ctx.dd.metaRecv);
+      nvshmem_free(ctx.dd.sig);
+    }
     CHECK_CUDA(cudaPeekAtLastError());
   }
 }
