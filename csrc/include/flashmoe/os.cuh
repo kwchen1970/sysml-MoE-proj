@@ -249,8 +249,11 @@ namespace flashmoe::os
       auto* __restrict__ gtQHeads = ctx.gTqHeads;
       auto* __restrict__ sQ = ctx.statusQueue;
       auto* pDB = ctx.tqs;
+      // BT-COMM-1: L2-affinity scheduling was gated on 1 GPU; across nodes it can defer
+      // inter-node work as "cold". MIXED uses the paper scheduler (null tQ skips affinity).
       scheduler::start<subscriberCount, pss>(interruptScratch, schedulerBitSet, processors, ctx.processors_v, tilesN1,
-      sO, gtQCl, interrupt, tQHeads, gtQHeads, taskBound, rQ, sQ, pDB, ctx.tQ,
+      sO, gtQCl, interrupt, tQHeads, gtQHeads, taskBound, rQ, sQ, pDB,
+      topo == Topology::MIXED ? nullptr : ctx.tQ,
       static_cast<uint>(ctx.nLx), static_cast<uint>(ecTilesM));
     }
     else {
