@@ -244,8 +244,12 @@ namespace flashmoe::subscriber
         // every mailbox covered here will always be updated per epoch by every process in the world.
         const auto vSIdx = i / bSw;
         const auto vIdx = i % bSw;
-        const auto flagIdx = warpId + i * sNW;
-        const auto peerIdx = flagIdx / args.nLx;
+        // BT-FUSE-3: scan [W, nLx] flags expert-major so all peers' row blocks of one local
+        // expert are enqueued together and share its weights in L2 (W x weight reads otherwise).
+        const auto slot = warpId + i * sNW;
+        const auto peerIdx = slot % args.world;
+        const auto myLocalExIdx = slot / args.world;
+        const auto flagIdx = peerIdx * args.nLx + myLocalExIdx;
         const auto pLI = args.pL[peerIdx];
         uint64_t signal = SignalConstants::ground;
         if (laneId == 0) {
@@ -321,7 +325,6 @@ namespace flashmoe::subscriber
         const bool ahead = sbs::ahead(sigPayload.stateNumber, currentStateNumber);
         pending -= (expected || ahead)? 1 : 0;
         if (expected && sigPayload.routedTokens > 0) {
-          const auto myLocalExIdx = flagIdx % args.nLx;
           const auto lXI = args.lX[myLocalExIdx];
           const auto* packet = symHeap.advance<0, 1>(peerIdx, myLocalExIdx);
 
