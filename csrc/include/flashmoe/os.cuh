@@ -74,7 +74,7 @@ namespace flashmoe::os
              const int& tilesN0, const int& tilesN1,
              const int& dispatchBlocks,
              const int& E, const int& I,
-             const uint& processors) {
+             const uint& processors, const uint ablate = 0) {
     FLASHMOE_TRACE_STATE(flashmoe::project_trace::os_setup);
     const auto stateNumber = ctx.stateNumbers[blockIdx.x];
     // assert(processors >= dispatchBlocks)
@@ -254,7 +254,7 @@ namespace flashmoe::os
       auto* pDB = ctx.tqs;
       scheduler::start<subscriberCount, pss>(interruptScratch, schedulerBitSet, processors, ctx.processors_v, tilesN1,
       sO, gtQCl, interrupt, tQHeads, gtQHeads, taskBound, rQ, sQ, pDB, ctx.tQ,
-      static_cast<uint>(ctx.nLx), static_cast<uint>(ecTilesM));
+      (ablate & 1u) ? 0u : static_cast<uint>(ctx.nLx), static_cast<uint>(ecTilesM));
     }
     else {
       const auto tIdx = threadIdx.x - WARP_SIZE;

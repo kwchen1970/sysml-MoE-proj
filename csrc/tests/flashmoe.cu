@@ -832,7 +832,9 @@ void drive(const int argc, char** argv) {
     throw std::invalid_argument("E must be 8, 16, 32, or a multiple of 32 for this benchmark");
   }
   // Shared-A helps mid-I k=2 sweeps; at k=6 (anchor) dual-accum is slower.
-  const bool useSharedA = (mt == flashmoe::MLPMatmulType::gated && arch >= 800 && sizeof(Element) == 2
+  const char* ablEnv = std::getenv("FLASHMOE_ABLATE");
+  const unsigned ablBits = ablEnv ? static_cast<unsigned>(std::strtoul(ablEnv, nullptr, 10)) : 0u;
+  const bool useSharedA = !(ablBits & 4u) && (mt == flashmoe::MLPMatmulType::gated && arch >= 800 && sizeof(Element) == 2
     && I < 4096 && k <= 2);
   auto launch = [&](auto bN0C, auto pS0C, auto pS1C) {
     constexpr int bN0 = decltype(bN0C)::value;
@@ -886,7 +888,7 @@ void drive(const int argc, char** argv) {
     // EPI47: ARCH6 shared-A pS0=2 + gated default pS1; dispatch 62.5% in moe::forward.
     launch(cute::Int<64>{}, cute::Int<2>{}, cute::Int<pS>{});
   } else {
-    launch(cute::Int<sizeof(Element) == 2 ? 128 : 64>{}, cute::Int<pS>{}, cute::Int<pS>{});
+    launch(cute::Int<sizeof(Element) == 2 ? 128 : 64>{}, cute::Int<2>{}, cute::Int<2>{});
   }
 }
 

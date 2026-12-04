@@ -5,6 +5,8 @@
 #ifndef FLASHMOE_MOE_CUH
 #define FLASHMOE_MOE_CUH
 
+#include <cstdlib>
+
 #include "infra/activation.cuh"
 
 #include "context.cuh"
@@ -107,6 +109,11 @@ namespace flashmoe::moe
     const auto schedCap = scheduler::MAX_PROCESSORS + 1; // processors = blocks-1
     return cute::max(cute::min(cute::max(processorBlocks, dispatchBlocks) + 1, cute::min(hwCap, schedCap)), 2);
   }
+  // Diagnostic ablation bits (BT-PROF-6), host env FLASHMOE_ABLATE: 1 = affinity scheduler off, 2 = dispatch CTAs 75%.
+  __host__ inline uint ablateFromEnv() {
+    const char* v = std::getenv("FLASHMOE_ABLATE");
+    return v ? static_cast<uint>(std::strtoul(v, nullptr, 10)) : 0u;
+  }
   struct KernelArgs {
     __host__ __forceinline__
     KernelArgs(const cuda::std::byte* const& tokens,
@@ -166,6 +173,7 @@ namespace flashmoe::moe
     const uint flagColStride; // ceil(EC / bM) * E
     const float swishAlpha = 1.f;
     const float swishBeta = 1.f;
+    const uint ablate = ablateFromEnv();
   };
 
   template <
@@ -200,7 +208,7 @@ namespace flashmoe::moe
       ctx.symHeap, ctx.nLx, roundEC, kArgs.H, sizeof(DataType)
     };
     const auto processors = gridDim.x - 1;
-    const auto dispatchProcessors = cute::max((processors * 5) / 8, 1); // EPI47: 62.5%
+    const auto dispatchProcessors = cute::max((processors * ((kArgs.ablate & 2u) ? 6u : 5u)) / 8, 1); // EPI47: 62.5%
     const auto superBlockSize = min(dispatchSuperBlockSize(kArgs.E), dispatchProcessors);
     const auto dispatchBlocks = cuda::round_down(cute::min(superBlockSize * kArgs.E, MAX_DISPATCH_BLOCKS, dispatchProcessors), superBlockSize);
     if (blockIdx.x == gridDim.x - 1) {
@@ -209,7 +217,7 @@ namespace flashmoe::moe
       static_assert(subscriberCount > 0 && subscriberCount % WARP_SIZE == 0);
       os::start<topo, subscriberCount, threads, bM, Config::PSS::value, DataType>(flashWorkspace,
         kArgs.expertCounts, symHeap, ctx, kArgs.EC,kArgs.I / bN0, kArgs.H / bN1, dispatchBlocks,
-        kArgs.E, kArgs.I, processors);
+        kArgs.E, kArgs.I, processors, kArgs.ablate);
       FLASHMOE_TRACE_FINISH();
       return;
     }
