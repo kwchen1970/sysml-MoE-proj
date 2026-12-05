@@ -1,0 +1,24 @@
+-------------------------------------------------------------------------------
+There are messages associated with the following module(s):
+-------------------------------------------------------------------------------
+
+libfabric/1.20.1:
+   This module is deprecated and will be removed in a future maintenance.
+   Please use the default libfabric instead.
+
+-------------------------------------------------------------------------------
+
+
+The following have been reloaded with a version change:
+  1) cudatoolkit/13.2 => cudatoolkit/12.9
+  2) libfabric/2.3.1 => libfabric/1.20.1
+
+JOB=62715816 nnodes=1 ngpu=4 S=4096 E=32 OUT=/pscratch/sd/r/rmf253/moe-exp/bt/locality/out/62715816
+CAND=/pscratch/sd/r/rmf253/moe-exp/bt/locality/bins/testFlashMoE.loc1 KEEP=/pscratch/sd/r/rmf253/moe-exp/bt/keep/testFlashMoE.fuse5.keep LAMBDAS=0 0.2 1
+ROW,variant,lambda,round,ngpu,S,E,lat_ms,err_pct,frac_same_gpu,frac_same_node,frac_remote
+ROW,KEEP,0,1,4,4096,32,1.579392,0.000000,,,
+ROW,CAND,0,1,4,4096,32,1.565032,0.000000,0.247822,1.000000,0.000000
+ROW,CAND,0.2,1,4,4096,32,1.572304,0.000000,0.252216,1.000000,0.000000
+ROW,CAND,1,1,4,4096,32,1.599056,0.000000,0.252921,1.000000,0.000000
+DONE
+wrote /pscratch/sd/r/rmf253/moe-exp/bt/locality/out/62715816/summary.csv
