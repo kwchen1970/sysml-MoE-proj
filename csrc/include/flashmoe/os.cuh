@@ -72,7 +72,7 @@ namespace flashmoe::os
              const Context& ctx, const int& EC, // not-padded EC
              const int& tilesN0, const int& tilesN1,
              const int& dispatchBlocks,
-             const int& E, const int& I,
+             const int& E, const int& I, const int& H,
              const uint& processors) {
     const auto stateNumber = ctx.stateNumbers[blockIdx.x];
     // assert(processors >= dispatchBlocks)
@@ -258,7 +258,7 @@ namespace flashmoe::os
       subscriber::Args args{
         ctx.signals, ctx.tQ, ctx.GEMM0Staging, senseBitset, subVisitedSet, interrupt, tQHeads,
         pL, lX, eL, status, taskBound, ctx.world, ctx.nLx, static_cast<uint>(ctx.nLx * ctx.world),
-        ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber
+        ctx.epRank, ecTilesM * bM, E, I, H, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber
       };
       subscriber::start<topo, subscriberCount, bM, ElementC>(symHeap, args, fSbSL);
     }

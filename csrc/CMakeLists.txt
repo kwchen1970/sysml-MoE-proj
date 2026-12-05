@@ -286,3 +286,10 @@ option(FLASHMOE_PROJECT_TRACE "Enable bounded project device recorder in testFla
 if(FLASHMOE_PROJECT_TRACE)
   target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_PROJECT_TRACE=1)
 endif()
+
+# Inter-node dispatch/return INT8 wire compression (cast at put/get boundaries).
+# Default ON on cursor/wire-compression-*; pass -DFLASHMOE_WIRE_COMPRESS=OFF to disable.
+option(FLASHMOE_WIRE_COMPRESS "Quantize MIXED remote payloads to INT8+per-row scale on the wire" ON)
+if(FLASHMOE_WIRE_COMPRESS)
+  target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_WIRE_COMPRESS=1)
+endif()

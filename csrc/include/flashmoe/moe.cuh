@@ -6,6 +6,7 @@
 #define FLASHMOE_MOE_CUH
 
 #include "infra/activation.cuh"
+#include "infra/wire_compress.cuh"
 
 #include "context.cuh"
 #include "dispatch.cuh"
@@ -89,7 +90,12 @@ namespace flashmoe::moe
       + gateCacheBytes, MAX_ALIGNMENT);
     constexpr auto GEMM1Sz = cutlass::round_up(cute::max(sizeof(Element) * bK1 * pSK1 * (bM + bN1),
       sizeof(Element) * bM * bN1), MAX_ALIGNMENT);
-    const auto dispatchSz = E * (sizeof(PEL) + sizeof(int));
+    // Wire-compress needs per-row scale scratch (EC floats) in dispatch CTA smem and
+    // enough headroom in the processor workspace (GEMM1 smem already covers bM floats).
+    const auto wireScaleBytes = flashmoe::wire::enabled()
+      ? flashmoe::wire::scaleScratchBytes(static_cast<unsigned>(EC)) : 0u;
+    // PEL table + expertCounts + per-peer tile totals + optional wire scale scratch
+    const auto dispatchSz = E * (sizeof(PEL) + sizeof(int)) + world * sizeof(int) + wireScaleBytes;
     const auto OSSz = os::getSharedSize<threads, bM>(world, numLocalExperts, E, EC, tilesN1);
     const auto taskSz = sizeof(Task) * tilesN1;
     constexpr auto combineSz = cutlass::round_up(sizeof(Element) * bM * bN1, MAX_ALIGNMENT);
@@ -209,7 +215,7 @@ namespace flashmoe::moe
       static_assert(subscriberCount > 0 && subscriberCount % WARP_SIZE == 0);
       os::start<topo, subscriberCount, threads, bM, Config::PSS::value, DataType>(flashWorkspace,
         kArgs.expertCounts, symHeap, ctx, kArgs.EC,kArgs.I / bN0, kArgs.H / bN1, dispatchBlocks,
-        kArgs.E, kArgs.I, processors);
+        kArgs.E, kArgs.I, kArgs.H, processors);
       FLASHMOE_TRACE_FINISH();
       return;
     }

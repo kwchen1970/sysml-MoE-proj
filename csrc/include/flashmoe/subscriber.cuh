@@ -18,6 +18,7 @@
 #include "infra/signal.cuh"
 #include "infra/structures.cuh"
 #include "infra/task.cuh"
+#include "infra/wire_compress.cuh"
 
 namespace flashmoe::subscriber
 {
@@ -41,6 +42,7 @@ namespace flashmoe::subscriber
     const uint roundEC;
     const uint E; // number of experts
     const uint I; // FFN intermediate size
+    const uint H; // hidden / token dim (wire dequant)
     const uint tilesN0; // tiles across FFN intermediate size
     const uint tilesN1; // tiles across hidden dim
     const uint ecTilesM; // ceil_div(EC, tileM)
@@ -63,7 +65,7 @@ namespace flashmoe::subscriber
          const int& world_,
          const int& nLx, const uint& firstStageFlagCount,
          const int& epRank_, const uint& roundEC_, const int& experts_,
-         const int& ffn_i_size,
+         const int& ffn_i_size, const int& hidden_,
          const uint& tid_, const int& tilesN0_, const int& tilesN1_, const int& eCTilesM_,
          const uint16_t& sNo) :
       flags(_signals),
@@ -82,7 +84,7 @@ namespace flashmoe::subscriber
       world(world_),
       nLx(nLx),
       epRank(epRank_), roundEC(roundEC_),
-      E(experts_), I(ffn_i_size),
+      E(experts_), I(ffn_i_size), H(hidden_),
       tilesN0(tilesN0_), tilesN1(tilesN1_), ecTilesM(eCTilesM_), ecSignalCount(ecTilesM * tilesN1),
       tIdx(tid_),
       stateNumber(sNo) {
@@ -326,7 +328,7 @@ namespace flashmoe::subscriber
         pending -= (expected || ahead)? 1 : 0;
         if (expected && sigPayload.routedTokens > 0) {
           const auto lXI = args.lX[myLocalExIdx];
-          const auto* packet = symHeap.advance<0, 1>(peerIdx, myLocalExIdx);
+          auto* packet = symHeap.advance<0, 1>(peerIdx, myLocalExIdx);
 
           Ingredients ingredients{};
           ingredients.localExpertIdx = myLocalExIdx;
@@ -337,6 +339,16 @@ namespace flashmoe::subscriber
           ingredients.M = cute::ceil_div(sigPayload.routedTokens, bM) * bM;
           ingredients.stash = peerIdx;
           if (topo == Topology::MIXED && pLI.isRemote) {
+            if constexpr (wire::enabled()) {
+              // Park scales in this peer/expert's GEMM0 staging (unused until GEMM0 runs).
+              const size_t stagingOffset = static_cast<size_t>(args.roundEC) * args.I * sizeof(Element) *
+                static_cast<size_t>(peerIdx * args.nLx + myLocalExIdx);
+              auto* scaleScratch = reinterpret_cast<float*>(args.GEMM0Staging + stagingOffset);
+              wire::dequantGroup<Element>(
+                reinterpret_cast<Element*>(packet), scaleScratch,
+                sigPayload.routedTokens, args.H, laneId, WARP_SIZE);
+              __syncwarp();
+            }
             // col-major indexing
             auto* nFlags = args.flags + args.gfSfC + lXI.expertIndex * args.ecTilesM;
             // frd
@@ -360,7 +372,8 @@ namespace flashmoe::subscriber
   template <int subscriberCount, int bM, typename Element>
   struct Subscriber<SubscriberStage::final, Topology::MIXED, Element, subscriberCount, bM> {
     __device__ __forceinline__
-    void operator()(const Args& args,
+    void operator()(const Heap& symHeap,
+                    const Args& args,
                     BitSet* __restrict__ const& bitSet, uint64_t* __restrict__ const& flags,
                     uint& ltQHead, const uint& stageLength) const {
       constexpr int wSet = 16;
@@ -402,9 +415,16 @@ namespace flashmoe::subscriber
                   // if we are here, something insanely wrong has happened external to our program
                   __trap();
                 }
-                // construct combine ingredients
-                Ingredients ingredients{};
                 const auto tokenIdx = sigPayload.batchIdx * bM;
+                if constexpr (wire::enabled()) {
+                  // Return row lands in home <1,1>; expand before combine tasks enqueue.
+                  float scaleScratch[bM];
+                  auto* row = reinterpret_cast<Element*>(
+                    symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));
+                  wire::dequantGroup<Element>(row, scaleScratch,
+                    sigPayload.tokensM, args.H, /*lane=*/0, /*stride=*/1);
+                }
+                Ingredients ingredients{};
                 ingredients.expertIdx = expertIdx;
                 ingredients.M = tokenIdx;
                 ingredients.localExpertIdx = lookup.localExpertIndex;
@@ -473,8 +493,15 @@ namespace flashmoe::subscriber
                 if (__builtin_expect(!isPacketHere, 0)) {
                   __trap();
                 }
-                Ingredients ingredients{};
                 const auto tokenIdx = sigPayload.batchIdx * bM;
+                if constexpr (wire::enabled()) {
+                  float scaleScratch[bM];
+                  auto* row = reinterpret_cast<Element*>(
+                    symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));
+                  wire::dequantGroup<Element>(row, scaleScratch,
+                    sigPayload.tokensM, args.H, /*lane=*/0, /*stride=*/1);
+                }
+                Ingredients ingredients{};
                 ingredients.expertIdx = expertIdx;
                 ingredients.M = tokenIdx;
                 ingredients.localExpertIdx = lookup.localExpertIndex;
@@ -523,7 +550,8 @@ namespace flashmoe::subscriber
   struct Subscriber<SubscriberStage::final, Topology::NVLINK_ONLY, Element, subscriberCount, bM> {
     // every peer is P2P-connected
     __device__ __forceinline__
-    void operator()(const Args& args, BitSet* __restrict__ const& bitSet, uint64_t* __restrict__ const& flags,
+    void operator()(const Heap& /*symHeap*/,
+                    const Args& args, BitSet* __restrict__ const& bitSet, uint64_t* __restrict__ const& flags,
     uint& ltQHead, const uint& stageLength) const {
       constexpr int wSet = 16;
       constexpr int bSw = sizeof(uint) * 8U;
@@ -650,7 +678,7 @@ namespace flashmoe::subscriber
         initialSubscriber(symHeap, args, flags, args.visitedSet, fSl, fSp, ltQHead);
       }
       flags += args.gfSfC;
-      finalSubscriber(args, args.visitedSet + firstStageBitSetLength, flags, ltQHead, ssL);
+      finalSubscriber(symHeap, args, args.visitedSet + firstStageBitSetLength, flags, ltQHead, ssL);
       if (laneId == 0) {
         cuda::atomic_ref<uint, cuda::thread_scope_block> inr{*args.interrupt};
         interrupt = inr.load(cuda::memory_order_relaxed);

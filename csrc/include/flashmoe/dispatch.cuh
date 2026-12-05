@@ -17,6 +17,7 @@
 #include "infra/signal.cuh"
 #include "infra/structures.cuh"
 #include "infra/vt.cuh"
+#include "infra/wire_compress.cuh"
 
 namespace flashmoe
 {
@@ -165,45 +166,55 @@ namespace flashmoe
           }
         }
         __syncthreads();
+        // Broadcast "last CTA of superblock" so the whole CTA can quantize before the put.
+        __shared__ int sShouldNotify;
         if (!threadIdx.x) {
           bool shouldNotify = false;
           if (superBlockSize > 1) {
-            // last block notifies
             cuda::atomic_ref<uint, cuda::thread_scope_device> dS{*(dispatchSync + expertIdx)};
             shouldNotify = dS.fetch_add(1, cuda::memory_order_acq_rel) + 1 == superBlockSize;
             if (shouldNotify) {
-              // acq_rel above allows us to safely do the below.
-              // We assume this counter is used _once_ (this function)
-              // per kernel because we defer grid-wide synchronization to kernel teardown.
               dS.store(0, cuda::memory_order_relaxed);
             }
           }
           else {
             shouldNotify = true;
           }
-          if (shouldNotify) {
-            // let's finalize this transfer.
-            const auto sigPayload = SignalPayload<PacketStage::initial>{
-              routedTokens,
-              lI.pTTt,
-              stateNumber
-            };
-            if (topo == Topology::MIXED && lI.isRemote) {
-              // do RDMA transfer + signal
+          sShouldNotify = shouldNotify ? 1 : 0;
+        }
+        __syncthreads();
+        if (sShouldNotify) {
+          const auto sigPayload = SignalPayload<PacketStage::initial>{
+            routedTokens,
+            lI.pTTt,
+            stateNumber
+          };
+          if (topo == Topology::MIXED && lI.isRemote) {
+            size_t putBytes = sizeof(VectorElement) * routedTokens * vH;
+            if constexpr (wire::enabled()) {
+              auto* scaleScratch = reinterpret_cast<float*>(
+                workspace + rTCL<PEL>(E) + sizeof(int) * (E + world));
+              wire::quantizeCta<Element>(
+                reinterpret_cast<Element*>(peerHeap), scaleScratch,
+                static_cast<unsigned>(routedTokens), static_cast<unsigned>(H),
+                static_cast<unsigned>(threads));
+              putBytes = wire::payloadBytes(static_cast<unsigned>(routedTokens),
+                                            static_cast<unsigned>(H));
+            }
+            if (!threadIdx.x) {
               nvshmem_putmem_signal_nbi(
                 symHeap.advance<0, 1>(epRank, lI.expertLocalIdx),
                 peerHeap,
-                sizeof(VectorElement) * routedTokens * vH,
+                putBytes,
                 signals + flagOffset,
                 cuda::std::bit_cast<uint64_t>(sigPayload),
                 NVSHMEM_SIGNAL_SET,
                 lI.pe);
             }
-            else {
-              cuda::atomic_ref<uint64_t, cuda::thread_scope_system> sf{*(lI.remoteSFlags + flagOffset)};
-              // we've done the DMA transfer already, so we set the signal only
-              sf.store(cuda::std::bit_cast<uint64_t>(sigPayload), cuda::memory_order_release);
-            }
+          }
+          else if (!threadIdx.x) {
+            cuda::atomic_ref<uint64_t, cuda::thread_scope_system> sf{*(lI.remoteSFlags + flagOffset)};
+            sf.store(cuda::std::bit_cast<uint64_t>(sigPayload), cuda::memory_order_release);
           }
         }
       }

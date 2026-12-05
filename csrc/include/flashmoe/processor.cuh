@@ -16,6 +16,7 @@
 #include "infra/packed.cuh"
 #include "infra/signal.cuh"
 #include "infra/task.cuh"
+#include "infra/wire_compress.cuh"
 #include "tile.cuh" // cublasdx and tileGEMM
 #include "infra/tq.cuh"
 #include "infra/project_trace.cuh"
@@ -415,24 +416,20 @@ namespace flashmoe::processor
           else {
             fGET<TileGEMM1, cublasdx::identity>(workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
             __syncthreads();
+            __shared__ int sDoRemotePut;
+            __shared__ uint8_t sProducerBit;
             if (!threadIdx.x) {
+              sDoRemotePut = 0;
               if (topo == Topology::MIXED && task.isPeerRemote()) {
                 cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + task.syncIdx)};
                 const auto doTransfer = tileSync.fetch_add(1,cuda::memory_order_acq_rel) + 1 == (tilesN0 + tilesN1);
                 if (doTransfer) {
                   const auto prevBit = producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, 0);
                   const auto producerBit = static_cast<uint8_t>(prevBit == 0 ? 1 : 0);
-                  const auto flagSignal = SignalPayload<PacketStage::last>{
-                    static_cast<uint>(mCoord), task.tileSize(), producerBit, stateNumber,
-                  };
-                  const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
                   producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, 0) = producerBit;
                   tileSync.store(0, cuda::memory_order_relaxed);
-                  const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
-                  nvshmem_putmem_signal_nbi(task.rcData + symOffset,
-                                            task.cData[1] + symOffset,
-                                            static_cast<size_t>(task.tileSize() * H) * sizeof(Element),
-                                            task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  sProducerBit = producerBit;
+                  sDoRemotePut = 1;
                 }
               }
               else {
@@ -448,6 +445,31 @@ namespace flashmoe::processor
               }
             }
             __syncthreads();
+            if (sDoRemotePut) {
+              const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
+              auto* rowPtr = reinterpret_cast<Element*>(task.cData[1] + symOffset);
+              size_t putBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
+              if constexpr (wire::enabled()) {
+                // Reuse GEMM workspace as scale scratch (bM floats fits easily).
+                auto* scaleScratch = reinterpret_cast<float*>(workspace);
+                wire::quantizeCta<Element>(rowPtr, scaleScratch,
+                  static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
+                  static_cast<unsigned>(threads));
+                putBytes = wire::payloadBytes(static_cast<unsigned>(task.tileSize()),
+                                              static_cast<unsigned>(H));
+              }
+              if (!threadIdx.x) {
+                const auto flagSignal = SignalPayload<PacketStage::last>{
+                  static_cast<uint>(mCoord), task.tileSize(), sProducerBit, stateNumber,
+                };
+                const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
+                nvshmem_putmem_signal_nbi(task.rcData + symOffset,
+                                          task.cData[1] + symOffset,
+                                          putBytes,
+                                          task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+              }
+              __syncthreads();
+            }
           }
         }
         break;
