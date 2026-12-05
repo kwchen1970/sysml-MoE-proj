@@ -1,0 +1,59 @@
+csrc/tests/../include/flashmoe/subscriber.cuh(210): warning #1866-D: attribute does not apply to any entity
+    __attribute__((device))
+                   ^
+
+Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
+
+csrc/tests/../include/flashmoe/moe.cuh(17): warning #1835-D: attribute "__host__" does not apply here
+    __attribute__((device)) __attribute__((host)) constexpr int MAX_DISPATCH_BLOCKS = 128;
+                                           ^
+
+csrc/tests/../include/flashmoe/subscriber.cuh(210): warning #1866-D: attribute does not apply to any entity
+    __attribute__((device))
+                   ^
+
+Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
+
+csrc/tests/../include/flashmoe/moe.cuh(17): warning #1835-D: attribute "__host__" does not apply here
+    __attribute__((device)) __attribute__((host)) constexpr int MAX_DISPATCH_BLOCKS = 128;
+                                           ^
+
+/global/common/software/nersc9/nvshmem/3.2.5-1-25.03/include/non_abi/device/wait/nvshmemi_wait_until_apis.cuh(53): warning #3013-D: a volatile function parameter is deprecated
+      volatile T *addr, T val, int caller) {
+                        ^
+          detected during:
+            instantiation of "nvshmemi_wait_until_greater_than_equals" based on template argument <volatile long> at line 68 of /global/common/software/nersc9/nvshmem/3.2.5-1-25.03/include/non_abi/device/coll/barrier.cuh
+            instantiation of "void nvshmemi_sync_algo_threadgroup<SCOPE>(nvshmem_team_t) [with SCOPE=nvshmemi_threadgroup_thread]" at line 193 of /global/common/software/nersc9/nvshmem/3.2.5-1-25.03/include/non_abi/device/coll/barrier.cuh
+            instantiation of "void nvshmemi_barrier_threadgroup<SCOPE>(nvshmem_team_t) [with SCOPE=nvshmemi_threadgroup_thread]" at line 38 of /global/common/software/nersc9/nvshmem/3.2.5-1-25.03/include/device/nvshmem_coll_defines.cuh
+
+/global/common/software/nersc9/nvshmem/3.2.5-1-25.03/include/non_abi/device/coll/barrier.cuh(75): warning #3012-D: a volatile destination type for a compound assignment expression is deprecated
+      if (!myIdx) sync_counter[0] += 1;
+                  ^
+          detected during:
+            instantiation of "void nvshmemi_sync_algo_threadgroup<SCOPE>(nvshmem_team_t) [with SCOPE=nvshmemi_threadgroup_thread]" at line 193
+            instantiation of "void nvshmemi_barrier_threadgroup<SCOPE>(nvshmem_team_t) [with SCOPE=nvshmemi_threadgroup_thread]" at line 38 of /global/common/software/nersc9/nvshmem/3.2.5-1-25.03/include/device/nvshmem_coll_defines.cuh
+
+/global/common/software/nersc9/nvshmem/3.2.5-1-25.03/include/non_abi/device/coll/barrier.cuh(127): warning #3012-D: a volatile destination type for a compound assignment expression is deprecated
+      if (!myIdx) sync_counter[0] += 1;
+                  ^
+          detected during:
+            instantiation of "void sync_dissem_threadgroup<SCOPE>(nvshmem_team_t) [with SCOPE=nvshmemi_threadgroup_thread]" at line 171
+            instantiation of "void nvshmemi_sync_algo_threadgroup<SCOPE>(nvshmem_team_t) [with SCOPE=nvshmemi_threadgroup_thread]" at line 193
+            instantiation of "void nvshmemi_barrier_threadgroup<SCOPE>(nvshmem_team_t) [with SCOPE=nvshmemi_threadgroup_thread]" at line 38 of /global/common/software/nersc9/nvshmem/3.2.5-1-25.03/include/device/nvshmem_coll_defines.cuh
+
+/global/common/software/nersc9/nvshmem/3.2.5-1-25.03/include/non_abi/device/coll/reduce.cuh(664): warning #3012-D: a volatile destination type for a compound assignment expression is deprecated
+      if (!myIdx) sync_counter[0] += 1;
+                  ^
+          detected during:
+            instantiation of "void nvshmemi_gpu_rdxn_threadgroup<TYPE,OP,SCOPE>(nvshmem_team_t, TYPE *, const TYPE *, size_t) [with TYPE=unsigned char, OP=RDXN_OPS_and, SCOPE=nvshmemi_threadgroup_thread]" at line 1196
+            instantiation of "void nvshmemi_reduce_threadgroup<TYPE,OP,SCOPE,ONSTREAM>(nvshmem_team_t, TYPE *, const TYPE *, size_t) [with TYPE=unsigned char, OP=RDXN_OPS_and, SCOPE=nvshmemi_threadgroup_thread, ONSTREAM=0]" at line 100 of /global/common/software/nersc9/nvshmem/3.2.5-1-25.03/include/device/nvshmem_coll_defines.cuh
+
+csrc/tests/../include/flashmoe/subscriber.cuh(331): warning #177-D: variable "cs_t" was declared but never referenced
+            if(laneId==0){ auto cs_t=0ULL; ((void)0); }
+                                ^
+          detected during:
+            instantiation of "void flashmoe::subscriber::start<topo,subscriberCount,bM,Element>(const flashmoe::Heap &, const flashmoe::subscriber::Args &, const uint &) [with topo=flashmoe::Topology::NVLINK_ONLY, subscriberCount=96U, bM=128, Element=__nv_bfloat16]" at line 256 of csrc/tests/../include/flashmoe/os.cuh
+            instantiation of "void flashmoe::os::start<topo,subscriberCount,threads,bM,pss,ElementC>(cuda::std::byte *const __restrict__ &, const int *, const flashmoe::Heap &, const flashmoe::Context &, const int &, const int &, const int &, const int &, const int &, const int &, const uint &) [with topo=flashmoe::Topology::NVLINK_ONLY, subscriberCount=96, threads=128, bM=128, pss=8, ElementC=__nv_bfloat16]" at line 199 of csrc/tests/../include/flashmoe/moe.cuh
+            instantiation of "void flashmoe::moe::forward<Config,a,topo>(flashmoe::moe::KernelArgs, flashmoe::Context) [with Config=flashmoe::moe::MoEConfig<__nv_bfloat16, 800, 128, flashmoe::CombineMode::plural, flashmoe::MLPMatmulType::gated, cute::tuple<cute::C<128>, cute::C<128>, cute::C<32>, cute::C<2>>, cute::tuple<cute::C<128>, cute::C<128>, cute::C<32>, cute::C<2>>, 8>, a=flashmoe::Activation::silu, topo=flashmoe::Topology::NVLINK_ONLY]" at line 408 of csrc/tests/flashmoe.cu
+            instantiation of "void kickstart<Element,AccumType,Arch,bM,bN0,bK0,pSK0,bN1,bK1,pSK1,cm,act,mt,grl,bNGate>(const Options &) [with Element=__nv_bfloat16, AccumType=float, Arch=800, bM=128, bN0=128, bK0=32, pSK0=2, bN1=128, bK1=32, pSK1=2, cm=flashmoe::CombineMode::plural, act=flashmoe::Activation::silu, mt=flashmoe::MLPMatmulType::gated, grl=flashmoe::GateReductionLevel::singleBlock, bNGate=8]" at line 924 of csrc/tests/flashmoe.cu
+

@@ -31,7 +31,11 @@ def main():
     p.add_argument("--seed", type=int, default=36, help="Configuration order only; benchmark data seeds remain random")
     p.add_argument("--output", type=Path)
     p.add_argument("--device-trace", action="store_true", help="Capture one launch per invocation; requires trace build")
+    p.add_argument("--tile-occupancy", action="store_true", help="Export actual gate expert counts after timing; no device trace required")
+    p.add_argument("--top-k", type=int, choices=[2, 6], default=6)
+    p.add_argument("--causal-trace", action="store_true", help="Post-warmup matched OFF/ON/OFF causal profiling probes")
     a = p.parse_args()
+    if a.causal_trace and a.device_trace: p.error("Use separate causal and v2 captures")
     if a.repetitions < 2: p.error("Use at least two repetitions")
     binary = a.binary.resolve()
     if not binary.is_file(): p.error(f"Build the benchmark first: {binary}")
@@ -47,7 +51,7 @@ def main():
                 trace_scope="one post-warmup launch after timed repeats" if a.device_trace else "disabled",
                 timing_note="trace-build timed repeats have recorder disabled" if a.device_trace else "baseline", arguments=vars(a).copy(),
                 environment={k: os.environ.get(k) for k in ("MATHDX_ROOT", "CUDA_HOME", "NVSHMEM_HOME", "NVSHMEM_REMOTE_TRANSPORT", "LOADEDMODULES")})
-    source_paths = ["csrc/CMakeLists.txt", "csrc/tests/flashmoe.cu", "csrc/tests/project_trace_host.cuh", "csrc/tests/single_node_init.cuh",
+    source_paths = ["csrc/CMakeLists.txt", "csrc/tests/flashmoe.cu", "csrc/tests/project_trace_host.cuh", "csrc/tests/scheduler_trace_host.cuh", "csrc/include/flashmoe/infra/scheduler_trace.cuh", "csrc/include/flashmoe/scheduler.cuh", "csrc/include/flashmoe/subscriber.cuh", "csrc/include/flashmoe/os.cuh", "csrc/tests/tile_occupancy_host.cuh", "csrc/tests/single_node_init.cuh",
                     "project/scripts/expert_granularity/launch_single_node.sh",
                     "csrc/include/flashmoe/infra/project_trace.cuh", "csrc/include/flashmoe/processor.cuh",
                     "csrc/include/flashmoe/moe.cuh", "project/scripts/expert_granularity/run.py"]
@@ -57,19 +61,26 @@ def main():
     if cache.is_file():
         meta["build_settings"] = [line for line in cache.read_text().splitlines()
             if line.startswith(("CMAKE_BUILD_TYPE:", "CMAKE_CUDA_COMPILER:", "CMAKE_CUDA_FLAGS:",
-                                "CMAKE_CUDA_ARCHITECTURES:", "FLASHMOE_PROJECT_TRACE:"))]
+                                "CMAKE_CUDA_ARCHITECTURES:", "FLASHMOE_PROJECT_TRACE:", "FLASHMOE_TEST_BM:", "FLASHMOE_SCHED_TRACE:"))]
     (out / "metadata.json").write_text(json.dumps(meta, indent=2, default=str))
     jobs = [(rep, ng, e) for rep in range(a.repetitions) for ng in sorted(set(a.gpus)) for e in sorted(set(a.experts))]
     random.Random(a.seed).shuffle(jobs)
     with (out / "measurements.csv").open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["run_id", "invocation", "repetition", "ngpu"] + FIELDS); w.writeheader()
         for inv, (rep, ng, e) in enumerate(jobs):
-            cmd = ["bash", str(Path(__file__).resolve().with_name("launch_single_node.sh")), str(ng), str(binary), "4096", "2048", "1408", str(e), "6", "8", "128", "128"]
+            cmd = ["bash", str(Path(__file__).resolve().with_name("launch_single_node.sh")), str(ng), str(binary), "4096", "2048", "1408", str(e), str(a.top_k), "8", "128", "128"]
             (out / f"{inv:03d}.command.json").write_text(json.dumps(cmd))
             print(f"invocation={inv} repetition={rep} GPUs={ng} experts={e}", flush=True)
             env = os.environ.copy()
             # Never inherit a capture path into an ordinary baseline run.
             env.pop("FLASHMOE_TRACE_PREFIX", None)
+            env.pop("FLASHMOE_CAUSAL_PREFIX", None)
+            if a.causal_trace:
+                env["FLASHMOE_CAUSAL_PREFIX"] = str(out.resolve()/f"causal-{inv:03d}")
+            env.pop("FLASHMOE_OCCUPANCY_PREFIX", None)
+            if a.tile_occupancy:
+                env.update(FLASHMOE_OCCUPANCY_PREFIX=str(out.resolve()/f"occupancy-{inv:03d}"),
+                           FLASHMOE_OCCUPANCY_RUN_ID=run_id, FLASHMOE_OCCUPANCY_INVOCATION=str(inv))
             if a.device_trace:
                 env.update(FLASHMOE_TRACE_PREFIX=str(out.resolve()/f"events-{inv:03d}"),
                            FLASHMOE_TRACE_RUN_ID=run_id, FLASHMOE_TRACE_INVOCATION=str(inv))
@@ -77,9 +88,24 @@ def main():
             (out / f"{inv:03d}.stdout.log").write_text(result.stdout)
             (out / f"{inv:03d}.stderr.log").write_text(result.stderr)
             result.check_returncode()
-            for row in parse_output(result.stdout, ng, (4096, 2048, 1408, e, 6)):
+            for row in parse_output(result.stdout, ng, (4096, 2048, 1408, e, a.top_k)):
                 w.writerow(dict(run_id=run_id, invocation=inv, repetition=rep, ngpu=ng, **row))
             f.flush()
+    if a.tile_occupancy:
+        occupancy_rows=[]
+        for inv, (rep, ng, e) in enumerate(jobs):
+            for rank in range(ng):
+                path=out/f"occupancy-{inv:03d}.rank{rank}.csv"
+                with path.open() as f:
+                    rows=list(csv.DictReader(f))
+                if len(rows)!=e or sorted(int(x["expert_id"]) for x in rows)!=list(range(e)):
+                    raise ValueError(f"Missing/duplicate expert counts in {path}")
+                if any(x["run_id"]!=run_id or int(x["invocation"])!=inv or
+                       int(x["source_rank"])!=rank or int(x["ngpu"])!=ng or int(x["E"])!=e for x in rows):
+                    raise ValueError(f"Invalid occupancy metadata: {path}")
+                occupancy_rows.extend(rows)
+        with (out/"expert_counts.csv").open("w",newline="") as f:
+            w=csv.DictWriter(f,fieldnames=list(occupancy_rows[0]));w.writeheader();w.writerows(occupancy_rows)
     if a.device_trace:
         event_rows=[]
         with (out/"measurements.csv").open() as f:
@@ -100,6 +126,17 @@ def main():
                 event_rows.extend(rows)
         with (out/"events.csv").open("w",newline="") as f:
             w=csv.DictWriter(f,fieldnames=list(event_rows[0])); w.writeheader();w.writerows(event_rows)
+    if a.causal_trace:
+        for inv, (rep, ng, e) in enumerate(jobs):
+            for rank in range(ng):
+                stem=out/f"causal-{inv:03d}.rank{rank}"
+                for suffix in ("events", "counters", "probe"):
+                    with Path(str(stem)+f".{suffix}.csv").open() as f:
+                        rows=list(csv.DictReader(f))
+                    if not rows or any(int(r["rank"])!=rank or int(r["ngpu"])!=ng or int(r["E"])!=e or int(r["k"])!=a.top_k for r in rows):
+                        raise ValueError(f"Missing/invalid causal {suffix}: {stem}")
+                    if any(int(r.get("dropped",0)) for r in rows): raise ValueError("Dropped causal events")
+        print("Run analyze_causal.py for lifecycle conservation and correctness/overhead gates.")
     print(f"Results: {out}", flush=True)
 
 if __name__ == "__main__": main()

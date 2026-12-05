@@ -234,6 +234,7 @@ namespace flashmoe::os
     __syncthreads();
     // build arguments for scheduler and subscriber
     if (threadIdx.x / WARP_SIZE == 0) {
+      CS_ACTOR(flashmoe::causal::ActorBegin);
       // scheduler
       const auto sO = subscriberTQLength<subscriberCount, WARP_SIZE>(ctx.world,
         ctx.nLx, ecTilesM, E, tilesN0, tilesN1);
@@ -242,8 +243,10 @@ namespace flashmoe::os
       auto* pDB = ctx.tqs;
       scheduler::start<subscriberCount, pss>(interruptScratch, schedulerBitSet, processors, ctx.processors_v, tilesN1,
       sO, gtQCl, interrupt, tQHeads, gtQHeads, taskBound, rQ, sQ, pDB);
+      CS_ACTOR(flashmoe::causal::ActorEnd);
     }
     else {
+      CS_ACTOR(flashmoe::causal::ActorBegin);
       const auto tIdx = threadIdx.x - WARP_SIZE;
       subscriber::Args args{
         ctx.signals, ctx.tQ, ctx.GEMM0Staging, senseBitset, subVisitedSet, interrupt, tQHeads,
@@ -251,6 +254,7 @@ namespace flashmoe::os
         ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber
       };
       subscriber::start<topo, subscriberCount, bM, ElementC>(symHeap, args, fSbSL);
+      CS_ACTOR(flashmoe::causal::ActorEnd);
     }
     __syncthreads();
     for (uint i = threadIdx.x; i < bScL; i += threads) {

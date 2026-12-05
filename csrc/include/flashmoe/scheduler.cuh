@@ -20,6 +20,9 @@
 #include "infra/checks.cuh"
 #include "infra/dq.cuh"
 #include "infra/tq.cuh"
+#include "infra/scheduler_trace.cuh"
+#include "infra/processor_availability.cuh"
+#include "infra/selection_profile.cuh"
 
 namespace flashmoe::scheduler
 {
@@ -56,7 +59,11 @@ namespace flashmoe::scheduler
         auto* __restrict__ pdbAddr = reinterpret_cast<uint64_t*>(pDB + wSet[l]);
         cuda::atomic_ref<uint64_t, cuda::thread_scope_device> pdb{*pdbAddr};
         sig.encodeSig(DQ::next<dqt, nQ>(qIdx, k * wSet.size() + l));
+        [[maybe_unused]] const auto cs_assignment=CS_NOW();
+        LP_ASSIGN(wSet[l]);
         pdb.store(cuda::std::bit_cast<uint64_t>(sig), cuda::memory_order_release);
+        CS_EVENT(flashmoe::causal::Assign,cs_assignment,CS_NOW(),
+          DQ::next<dqt,nQ>(qIdx,k*wSet.size()+l),1,1,wSet[l]);
       }
     }
     // Residual scheduling
@@ -73,7 +80,11 @@ namespace flashmoe::scheduler
         auto* __restrict__ pdbAddr = reinterpret_cast<uint64_t*>(pDB + wSet[l]);
         cuda::atomic_ref<uint64_t, cuda::thread_scope_device> pdb{*pdbAddr};
         sig.encodeSig(DQ::next<dqt, nQ>(qIdx, cSetB * wSet.size() + l));
+        [[maybe_unused]] const auto cs_assignment=CS_NOW();
+        LP_ASSIGN(wSet[l]);
         pdb.store(cuda::std::bit_cast<uint64_t>(sig), cuda::memory_order_release);
+        CS_EVENT(flashmoe::causal::Assign,cs_assignment,CS_NOW(),
+          DQ::next<dqt,nQ>(qIdx,cSetB*wSet.size()+l),1,1,wSet[l]);
       }
     }
   }
@@ -111,6 +122,42 @@ namespace flashmoe::scheduler
     while (taskTally) {
       // Find processors if we are not currently aware of any
       while (!processorTally) {
+        CS_SCAN(cs_processor_scan,1);
+        LP_SCAN(lp_selection);
+#if FLASHMOE_PROCESSOR_BITMAP
+        // Single consumer warp. Different lanes claim disjoint words. Popcount
+        // plus CUB compacts all claims into existing rQ; ffs enumerates set bits.
+        // ALL credits are retained even when only part of the batch is used.
+        const unsigned words=(processors+31)/32;
+        unsigned collected=0;
+        for(unsigned base=0;base<words;base+=schedulerCount){
+          unsigned mask=0,word=0;
+          if(base+threadIdx.x<words){
+            word=(base+threadIdx.x+gRQIdx/32)%words;
+            mask=availability::claim_word(sQ,word);
+            CS_CHECK(cs_processor_scan,mask);
+            LP_CHECK(lp_selection,mask);
+          }
+          const unsigned count=__popc(mask);
+          unsigned prefix,total;
+          __syncwarp();
+          WarpScan(wSt).InclusiveSum(count,prefix,total);
+          prefix-=count;
+          // Word and bit ordering rotates with rQ cursor. No credit is thrown
+          // away: unconsumed credits retain FIFO position, preventing starvation.
+          const unsigned shift=gRQIdx%32;
+          unsigned rotated=shift?((mask>>shift)|(mask<<(32-shift))):mask;
+          while(rotated){
+            const unsigned bit=__ffs(rotated)-1;
+            const unsigned pid=word*32+(bit+shift)%32;
+            rQ[circularIdx(gRQIdx+prefixTaskSum+collected+prefix++,processors_v)]=pid;
+            rotated&=rotated-1;
+          }
+          collected+=total;
+          __syncwarp();
+        }
+        processorTally=collected;
+#else
         cutlass::Array<uint, processor_state_size> sQState{};
         // sweep sQ to identify ready processes
         uint lPt = 0U; // local processor tally
@@ -118,8 +165,9 @@ namespace flashmoe::scheduler
         for (int j = 0; j < sQState.size(); ++j) {
           const auto idx = j * schedulerCount + threadIdx.x;
           if (idx < processors) {
-            const auto readiness = atomicExch(sQ + (j * schedulerCount + threadIdx.x),
-                                              observed) == ready;
+            const auto readiness = availability::claim_one(sQ,idx);
+            CS_CHECK(cs_processor_scan,readiness);
+            LP_CHECK(lp_selection,readiness);
             lPt += readiness;
             sQState[j] = readiness;
           }
@@ -143,6 +191,7 @@ namespace flashmoe::scheduler
           // Below ensures writes to rQ in shared memory are visible warp-wide before consumption
           __syncwarp();
         }
+#endif
       }
       // schedule tasks
       const auto tasks = cute::min(processorTally, taskTally);
@@ -289,7 +338,7 @@ namespace flashmoe::scheduler
       for (uint j = 0; j < sQState.size(); ++j) {
         if (sQState[j]) {
           const auto pid = pids[j];
-          const auto isReady = atomicExch(sQ + pid, observed) == ready;
+          const auto isReady = availability::claim_one(sQ,pid);
           sQState[j] = !isReady;
           if (isReady) {
             // interrupt processor
@@ -349,15 +398,19 @@ namespace flashmoe::scheduler
     while (scheduled < tTB) {
       // statically sweep tQ for tasks
       uint lTt = 0U; // local task tally
+      { CS_SCAN(cs_task_scan,0);
       #pragma unroll
       for (uint i = 0; i < sL; ++i) {
         auto* __restrict__ tqHp = tQHeads + (i * schedulerCount + threadIdx.x);
         cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*tqHp};
         const auto tasks = tqh.load(cuda::memory_order_acquire) - tqState[i].tQTail;
+        CS_CHECK(cs_task_scan,tasks);
+        CS_DISCOVER((i*schedulerCount+threadIdx.x)+tqState[i].tQTail*subscribers,tasks,subscribers);
         tqState[i].tasks = tasks;
         lTt += tasks;
       }
 
+      }
       // Abstract queues as a 3-D tensor (B, Q, T),
       // where B is the batch dimension or total queue / (Q * T);
       // Q is the number of queues a thread observes in one-pass;
@@ -366,6 +419,7 @@ namespace flashmoe::scheduler
         auto sBS = bitSet[threadIdx.x];
         // One-shot scheduling, so tails are irrelevant.
         // Special case, where i == 0
+        { CS_SCAN(cs_task_scan,0);
         #pragma unroll
         for (uint j = sL; j < tqState.size(); ++j) {
           const auto pJ = j - sL;
@@ -373,6 +427,8 @@ namespace flashmoe::scheduler
             const auto qIdx = schedulerCount * pJ + threadIdx.x;
             cuda::atomic_ref<unsigned int, cuda::thread_scope_device> gtqH{*(gtQHeads + qIdx)};
             const auto tasks = gtqH.load(cuda::memory_order_acquire);
+              CS_CHECK(cs_task_scan,tasks);
+              CS_DISCOVER(sO+qIdx*tilesN1,tasks,1);
             if (tasks) {
               // one and done
               sBS.set(pJ % bSw);
@@ -381,6 +437,7 @@ namespace flashmoe::scheduler
             tqState[j].tasks = tasks;
             lTt += tasks;
           }
+        }
         }
         bitSet[threadIdx.x] = sBS;
         // schedule observed tasks
@@ -391,6 +448,7 @@ namespace flashmoe::scheduler
           const uint sBIdx = threadIdx.x + (i * dQL / bSw) * schedulerCount;
           sBS = bitSet[sBIdx];
           // Needed to enforce register storage
+          { CS_SCAN(cs_task_scan,0);
           #pragma unroll
           for (uint j = sL; j < tqState.size(); ++j) {
             const auto pJ = j - sL;
@@ -399,6 +457,8 @@ namespace flashmoe::scheduler
               const auto qIdx = schedulerCount * (dQL * i + pJ) + threadIdx.x;
               cuda::atomic_ref<unsigned int, cuda::thread_scope_device> gtqH{*(gtQHeads + qIdx)};
               const auto tasks = gtqH.load(cuda::memory_order_acquire);
+              CS_CHECK(cs_task_scan,tasks);
+              CS_DISCOVER(sO+qIdx*tilesN1,tasks,1);
               if (tasks) {
                 sBS.set(bIdx);
                 gtqH.store(tQHeadGroundState, cuda::memory_order_relaxed);
@@ -406,6 +466,7 @@ namespace flashmoe::scheduler
               tqState[j].tasks = tasks;
               lTt += tasks;
             }
+          }
           }
           bitSet[sBIdx] = sBS;
           // schedule observed tasks
@@ -417,6 +478,7 @@ namespace flashmoe::scheduler
         const uint sBIdx = threadIdx.x + (dT * dQL / bSw) * schedulerCount;
         auto sBS = bitSet[sBIdx];
         // residue
+        { CS_SCAN(cs_task_scan,0);
         #pragma unroll
         for (uint j = sL; j < tqState.size(); ++j) {
           const auto pJ = j - sL;
@@ -425,6 +487,8 @@ namespace flashmoe::scheduler
             if (const auto isVisited = sBS.get(bIdx); !isVisited) {
               cuda::atomic_ref<unsigned int, cuda::thread_scope_device> gtqH{*(gtQHeads + qIdx)};
               const auto tasks = gtqH.load(cuda::memory_order_acquire);
+              CS_CHECK(cs_task_scan,tasks);
+              CS_DISCOVER(sO+qIdx*tilesN1,tasks,1);
               if (tasks) {
                 sBS.set(bIdx);
                 gtqH.store(tQHeadGroundState, cuda::memory_order_relaxed);
@@ -433,6 +497,7 @@ namespace flashmoe::scheduler
               lTt += tasks;
             }
           }
+        }
         }
         bitSet[sBIdx] = sBS;
       }

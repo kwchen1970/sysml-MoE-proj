@@ -290,3 +290,25 @@ endif()
 # Team experiment: tile height for testFlashMoE (128 = upstream default).
 set(FLASHMOE_TEST_BM "128" CACHE STRING "Rows per tile (bM) for testFlashMoE")
 target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_TEST_BM=${FLASHMOE_TEST_BM})
+
+# Causal scheduler profiling is opt-in and separate from the v2 recorder.
+option(FLASHMOE_SCHED_TRACE "Enable scheduler lifecycle/counter recorder" OFF)
+if(FLASHMOE_SCHED_TRACE)
+  target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_SCHED_TRACE=1)
+endif()
+
+# OFF preserves original per-processor status sweeps.
+option(FLASHMOE_PROCESSOR_BITMAP "Packed processor mailbox acceptance credits" OFF)
+if(FLASHMOE_PROCESSOR_BITMAP)
+  target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_PROCESSOR_BITMAP=1)
+endif()
+
+option(FLASHMOE_SELECTION_PROFILE "Aggregate processor-selection diagnostics" OFF)
+if(FLASHMOE_SELECTION_PROFILE)
+  target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_SELECTION_PROFILE=1)
+endif()
+
+# Explicitly built/launched only for the team bitmap experiment.
+add_executable(testProcessorAvailability EXCLUDE_FROM_ALL tests/processor_availability.cu)
+flash_target_common(testProcessorAvailability)
+target_compile_definitions(testProcessorAvailability PRIVATE FLASHMOE_PROCESSOR_BITMAP=1)
