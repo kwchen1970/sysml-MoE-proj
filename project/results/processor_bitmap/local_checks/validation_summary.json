@@ -1,0 +1,20 @@
+{
+  "gpu_jobs_submitted": false,
+  "scope": "sysml-MoE-proj only",
+  "cpu_tests": {
+    "bitmap": 8,
+    "existing_granularity": 7,
+    "existing_causal": 8,
+    "total": 23
+  },
+  "cuda_compile_checks": [
+    "baseline/perf",
+    "bitmap/perf",
+    "baseline/profile",
+    "bitmap/profile",
+    "standalone bitmap stress"
+  ],
+  "compiler": "CUDA 13.2 sm_80; production CUDA 12.9 GPU linking/execution pending",
+  "numerical_correctness": "unresolved; no new GPU results",
+  "performance_claim": false
+}

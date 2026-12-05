@@ -16,6 +16,10 @@
 
 #include "common.cuh"
 #include "project_trace_host.cuh"
+#include "tile_occupancy_host.cuh"
+#include "scheduler_trace_host.cuh"
+#include "single_node_init.cuh"
+#include "bitmap_experiment_host.cuh"
 
 template<typename TileGEMM, typename Activation, flashmoe::MLPMatmulType mt, typename ElementC, typename Element>
 __device__ __forceinline__
@@ -173,6 +177,19 @@ __global__ void combineReference( const __grid_constant__ int S,
     }
   }
 }
+// Diagnostic only: retain BF16 expert results but accumulate weighted outputs
+// in FP32 to distinguish combine rounding/cancellation from expert computation.
+template<class Element>
+__global__ void combineDiagnosticFP32(int H,int count,const Element* values,
+                                    const flashmoe::TPS* ids,float* out,float* sum_abs){
+  for(int j=blockIdx.x;j<count;j+=gridDim.x){auto id=ids[j];
+    for(int h=threadIdx.x;h<H;h+=blockDim.x){
+      auto index=static_cast<size_t>(id.tokenIdx)*H+h;
+      auto scaled=static_cast<float>(values[static_cast<size_t>(j)*H+h])*id.probability;
+      out[index]+=scaled;sum_abs[index]+=fabsf(scaled);
+    }
+  }
+}
 // single GPU E2E MoE
 // Its execution is deterministic
 template<
@@ -196,7 +213,7 @@ void reference(const flashmoe::TPS* __restrict__ const& tokenIds,
   const AccumType& swishAlpha, const AccumType& swishBeta,
   const size_t& S, const size_t& H, const size_t& EC, const size_t& E, const size_t& I, const size_t& topK,
   const int& num_sms,
-  cudaStream_t stream) {
+  cudaStream_t stream, float* diagnostic_fp32=nullptr,float* diagnostic_abs=nullptr) {
 #if defined(FLASHMOE_NVTX) && FLASHMOE_NVTX
   const flashmoe::flashmoeRange range{"Reference"};
 #endif
@@ -257,6 +274,7 @@ void reference(const flashmoe::TPS* __restrict__ const& tokenIds,
         nonAlpha, nonBeta, roundEC, H, I);
       // do combine
       combineReference<<<count, threads, 0, stream>>>(S, H, roundEC, count, topK, ref_interim1, tIds, ref_out);
+      if(diagnostic_fp32)combineDiagnosticFP32<<<count,threads,0,stream>>>(H,count,ref_interim1,tIds,diagnostic_fp32,diagnostic_abs);
     }
   }
 }
@@ -313,9 +331,8 @@ void kickstart(const Options& opts) {
       .append(", E: ").append(std::to_string(opts.E))
       .append(", k: ").append(std::to_string(opts.k))};
 #endif
-  nvshmem_init();
-  const uint devId = nvshmem_team_my_pe(NVSHMEMX_TEAM_NODE);
-  CHECK_CUDA(cudaSetDevice(devId));
+  const auto runtime = flashmoe_bench::initialize();
+  const uint devId = runtime.device;
   cudaStream_t stream;
   CHECK_CUDA(cudaStreamCreate(&stream));
 
@@ -339,6 +356,8 @@ void kickstart(const Options& opts) {
     fflush(stdout); // ensures the header shows up first, especially relevant in large world size runs.
   }
   nvshmem_sync_all(); // this is needed to force initialization of NVSHMEM state.
+  std::fprintf(stderr, "[FlashMoE rank=%d] NVSHMEM device-state synchronization OK\n", epRank);
+  std::fflush(stderr);
 
   if (opts.E % world != 0) {
     throw std::runtime_error("E should be a multiple of world");
@@ -430,25 +449,30 @@ void kickstart(const Options& opts) {
   constexpr float minv = -1.0f;
   constexpr float maxv = 1.0f;
   std::random_device rd;
+  const bool fixed_seed=std::getenv("FLASHMOE_SEED")!=nullptr;
+  const uint64_t master=bitmap_experiment::master_seed();
+  std::mt19937_64 generator(master);
+  auto next_seed=[&]()->uint64_t{return fixed_seed?generator():rd();};
+  bitmap_experiment::Artifacts artifacts(epRank,opts.S,opts.H,opts.E,opts.k,opts.rtol,opts.atol);
   Element* tokens = nullptr;
   const auto roundS = cute::max(opts.S, static_cast<size_t>(bM));
   CHECK_CUDA(cudaMallocAsync(&tokens, sizeof(Element) * roundS * opts.H, stream));
-  randUniform<Arch>(tokens, roundS * opts.H, rd(), minv, maxv, stream);
+  randUniform<Arch>(tokens, roundS * opts.H, (next_seed() ^ (fixed_seed?(static_cast<uint64_t>(epRank)<<32):0ULL)), minv, maxv, stream);
 
   Element* gateWeights = nullptr;
   CHECK_CUDA(cudaMallocAsync(&gateWeights, sizeof(Element) * opts.H * opts.E, stream));
-  randUniform<Arch>(gateWeights, static_cast<size_t>(opts.H) * opts.E, rd(), minv, maxv, stream);
+  randUniform<Arch>(gateWeights, static_cast<size_t>(opts.H) * opts.E, (next_seed() ^ (fixed_seed?(static_cast<uint64_t>(epRank)<<32):0ULL)), minv, maxv, stream);
 
   Seeds seeds{};
   if (epRank == 0) {
-    seeds.expertUp = rd();
-    seeds.expertUpV = rd();
-    seeds.expertDown = rd();
-    seeds.biasUp = rd();
-    seeds.biasUpV = rd();
-    seeds.biasDown = rd();
-    seeds.alpha = rd();
-    seeds.beta = rd();
+    seeds.expertUp = next_seed();
+    seeds.expertUpV = next_seed();
+    seeds.expertDown = next_seed();
+    seeds.biasUp = next_seed();
+    seeds.biasUpV = next_seed();
+    seeds.biasDown = next_seed();
+    seeds.alpha = next_seed();
+    seeds.beta = next_seed();
   }
   if (world > 1) {
     // Rank 0 will generate all seeds and propagate to every rank
@@ -503,6 +527,14 @@ void kickstart(const Options& opts) {
   CHECK_CUDA(cudaMallocAsync(&referenceInterim0, sizeof(Element) * roundEC * opts.I, stream));
   Element* referenceInterim1;
   CHECK_CUDA(cudaMallocAsync(&referenceInterim1, sizeof(Element) * roundEC * opts.H, stream));
+  float* diagnosticFP32=nullptr;
+  float* diagnosticAbs=nullptr;
+  if(artifacts.requested()){
+    CHECK_CUDA(cudaMallocAsync(&diagnosticFP32,sizeof(float)*opts.S*opts.H,stream));
+    CHECK_CUDA(cudaMemsetAsync(diagnosticFP32,0,sizeof(float)*opts.S*opts.H,stream));
+    CHECK_CUDA(cudaMallocAsync(&diagnosticAbs,sizeof(float)*opts.S*opts.H,stream));
+    CHECK_CUDA(cudaMemsetAsync(diagnosticAbs,0,sizeof(float)*opts.S*opts.H,stream));
+  }
   Element* referenceOut;
   CHECK_CUDA(cudaMallocAsync(&referenceOut, sizeof(Element) * opts.S * opts.H, stream));
   if (opts.k > 1) {
@@ -585,26 +617,44 @@ void kickstart(const Options& opts) {
       }
     }
   };
-  // Record only the initial correctness launch. Timed repeats run after disabling tracing.
-#if FLASHMOE_PROJECT_TRACE
-  {
-    flashmoe::project_trace::Capture capture(blocks, epRank, world, opts.E);
-    flashMK(moeContext.topo, 1);
-    CHECK_CUDA(cudaPeekAtLastError());
-    capture.export_csv(stream);
+  // Optional deterministic comparison artifacts, never inside timed regions.
+  if(artifacts.requested()){
+    artifacts.digest("tokens",tokens,sizeof(Element)*roundS*opts.H,stream);
+    artifacts.digest("gate_weights",gateWeights,sizeof(Element)*opts.H*opts.E,stream);
+    artifacts.digest("up",expertUpWeights,sizeof(Element)*opts.E*opts.H*opts.I,stream);
+    artifacts.digest("down",expertDownWeights,sizeof(Element)*opts.E*opts.H*opts.I,stream);
+    artifacts.digest("bias_up",biasUp,sizeof(Element)*opts.E*opts.I,stream);
+    artifacts.digest("bias_down",biasDown,sizeof(Element)*opts.E*opts.H,stream);
+    if constexpr(isGated){
+      artifacts.digest("up_v",expertUpV,sizeof(Element)*opts.E*opts.H*opts.I,stream);
+      artifacts.digest("bias_up_v",biasUpV,sizeof(Element)*opts.E*opts.I,stream);
+    }
+    // Only initialized gate entries: digest fields, not struct padding/unused capacity.
+    std::vector<int> hc(opts.E);CHECK_CUDA(cudaMemcpyAsync(hc.data(),expertCounts,sizeof(int)*opts.E,cudaMemcpyDeviceToHost,stream));CHECK_CUDA(cudaStreamSynchronize(stream));
+    for(size_t e=0;e<opts.E;++e){
+      const size_t n=std::min(static_cast<size_t>(hc[e]),opts.EC);
+      std::vector<flashmoe::TPS> ids(n);CHECK_CUDA(cudaMemcpy(ids.data(),moeContext.tokenIndices+e*roundEC,n*sizeof(flashmoe::TPS),cudaMemcpyDeviceToHost));
+      // Save initialized route values textually to avoid padding in hashes.
+      if(const char* path=std::getenv("FLASHMOE_VALIDATION_PREFIX")){
+        std::ofstream f(std::string(path)+".rank"+std::to_string(epRank)+".routing.csv",std::ios::app);
+        f.precision(9);for(size_t j=0;j<n;++j)f<<e<<','<<ids[j].tokenIdx<<','<<ids[j].probability<<'\n';
+        if(!f)throw std::runtime_error("Cannot write routing");
+      }
+    }
   }
-#else
+  // Initial correctness launch is never traced.
+#if !FLASHMOE_PROJECT_TRACE
   if (std::getenv("FLASHMOE_TRACE_PREFIX"))
     throw std::runtime_error("Trace requested from an uninstrumented build; use -DFLASHMOE_PROJECT_TRACE=ON");
+#endif
   flashMK(moeContext.topo, 1);
   CHECK_CUDA(cudaPeekAtLastError());
-#endif
   // check correctness
   using ActType = flashmoe::ActivationType<AccumType, act>::AT;
   reference<Config, mt, GEMM0Sz, GEMM1Sz, ActType, AccumType>(moeContext.tokenIndices, tokens,
     referenceInput, expertUpWeights, expertUpV, expertDownWeights, biasUp, biasUpV, biasDown,
     referenceInterim0, referenceInterim1, expertCounts, referenceOut,
-    swishAlpha, swishBeta, opts.S, opts.H, opts.EC, opts.E, opts.I, opts.k, num_sms, stream);
+    swishAlpha, swishBeta, opts.S, opts.H, opts.EC, opts.E, opts.I, opts.k, num_sms, stream,diagnosticFP32,diagnosticAbs);
   CHECK_CUDA(cudaPeekAtLastError());
 
   auto tC = matx::make_tensor<MT>(reinterpret_cast<MT*>(moeOut), {static_cast<matx::index_t>(opts.S), static_cast<matx::index_t>(opts.H)});
@@ -613,8 +663,25 @@ void kickstart(const Options& opts) {
   matx::cudaExecutor exec{stream};
   (num_matches = matx::sum(matx::isclose(tC, tRef, opts.rtol, opts.atol))).run(exec);
   exec.sync();
+  if(diagnosticFP32){
+    artifacts.float_snapshot("combine_fp32",diagnosticFP32,opts.S*opts.H,stream);
+    artifacts.float_snapshot("combine_sum_abs",diagnosticAbs,opts.S*opts.H,stream);
+    CHECK_CUDA(cudaFreeAsync(diagnosticFP32,stream));
+    CHECK_CUDA(cudaFreeAsync(diagnosticAbs,stream));
+  }
+  artifacts.snapshot("initial",moeOut,referenceOut,opts.S*opts.H,stream);
   // calculate error percentage
   const auto ep =  (1.0 - (static_cast<double>(num_matches()) / static_cast<double>(tC.TotalSize()))) * 100;
+#if FLASHMOE_PROJECT_TRACE
+  // Reserve recording storage before warmup without enabling recording.
+  flashmoe::project_trace::Capture capture(blocks, epRank, world, opts.E);
+#endif
+#if FLASHMOE_SCHED_TRACE
+  flashmoe::causal::Capture causal_capture(blocks,threads,moeContext.tQ,epRank,world,opts.E,opts.k);
+#endif
+#if FLASHMOE_SELECTION_PROFILE
+  bitmap_experiment::Profile selection_profile(blocks,threads,epRank);
+#endif
   cudaEvent_t start, stop;
   CHECK_CUDA(cudaEventCreate(&start));
   CHECK_CUDA(cudaEventCreate(&stop));
@@ -668,6 +735,42 @@ void kickstart(const Options& opts) {
     CHECK_CUDA(cudaEventElapsedTime(&m_ms, start, stop));
     m_time_ms = m_ms / static_cast<float>(opts.runs);
   }
+#if FLASHMOE_PROJECT_TRACE
+  if (capture.requested()) {
+    // A single ordinary launch AFTER warmup/timing, outside measured latency.
+    // Synchronize PEs so recording setup does not become artificial rank skew.
+    capture.start(stream);
+    MPI_Barrier(MPI_COMM_WORLD);
+    flashMK(moeContext.topo, 1);
+    CHECK_CUDA(cudaPeekAtLastError());
+    capture.export_csv(stream);
+  }
+#endif
+#if FLASHMOE_SCHED_TRACE
+  if (causal_capture.requested()) {
+    causal_capture.probe([&](){flashMK(moeContext.topo,1);},stream,[&](){
+      (num_matches = matx::sum(matx::isclose(tC,tRef,opts.rtol,opts.atol))).run(exec);
+      exec.sync();
+      return (1.0-static_cast<double>(num_matches())/static_cast<double>(tC.TotalSize()))*100;
+    });
+    (num_matches = matx::sum(matx::isclose(tC,tRef,opts.rtol,opts.atol))).run(exec);
+    exec.sync();
+    const auto after_error=(1.0-static_cast<double>(num_matches())/static_cast<double>(tC.TotalSize()))*100;
+    causal_capture.export_csv(ep,after_error);
+  }
+#else
+  if (std::getenv("FLASHMOE_CAUSAL_PREFIX"))
+    throw std::runtime_error("Causal profiling requested from a build without FLASHMOE_SCHED_TRACE");
+#endif
+  artifacts.snapshot("final",moeOut,referenceOut,opts.S*opts.H,stream);
+#if FLASHMOE_SELECTION_PROFILE
+  selection_profile.probe([&](){flashMK(moeContext.topo,1);},[&](const std::string& stage){artifacts.snapshot(stage,moeOut,referenceOut,opts.S*opts.H,stream);},stream);
+#else
+  if(std::getenv("FLASHMOE_SELECTION_PREFIX"))throw std::runtime_error("Selection profile requires FLASHMOE_SELECTION_PROFILE=ON");
+#endif
+  // Opt-in host export after timing/capture; does not alter gate or GPU tasks.
+  flashmoe_occupancy::export_counts(expertCounts, epRank, world, opts.S, opts.H, opts.I,
+    opts.E, opts.k, opts.EC, bM, bN0, bN1, stream);
   constexpr auto es = element_string<Element>();
   cudaDeviceProp prop{};
   CHECK_CUDA(cudaGetDeviceProperties(&prop, devId)); // Get properties for current rank
@@ -702,6 +805,7 @@ void kickstart(const Options& opts) {
   cudaEventDestroy(start);cudaEventDestroy(stop);
   nvshmem_finalize();
   cudaStreamDestroy(stream);
+  if (runtime.owns_mpi) MPI_Finalize();
 }
 
 __host__ __forceinline__
@@ -804,7 +908,11 @@ void drive(const int argc, char** argv) {
   constexpr auto pS = arch >= 900 ? 3 : arch >= 800
     ? (mt == flashmoe::MLPMatmulType::gated ? 1 : 2)
     : 1;
-  constexpr auto bM = cuda::std::is_same_v<Element, double> ? 64 : 128;
+#ifndef FLASHMOE_TEST_BM
+#define FLASHMOE_TEST_BM 128
+#endif
+  // Team experiment: tile height selectable at build time (-DFLASHMOE_TEST_BM=64).
+  constexpr auto bM = cuda::std::is_same_v<Element, double> ? 64 : FLASHMOE_TEST_BM;
   static_assert(bM >= 1);
   if (H <= bK0 || H % bK0 != 0 || H < bN1 || H % bN1 != 0) {
     throw std::invalid_argument("H is invalid");

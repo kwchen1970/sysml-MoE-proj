@@ -18,6 +18,7 @@
 #include "infra/signal.cuh"
 #include "infra/structures.cuh"
 #include "infra/task.cuh"
+#include "infra/scheduler_trace.cuh"
 
 namespace flashmoe::subscriber
 {
@@ -162,7 +163,9 @@ namespace flashmoe::subscriber
       if (tSlice) {
         lTQHead += tSlice;
         cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
+        [[maybe_unused]] const auto cs_pub=CS_NOW();
         cuda::std::ignore = tqh.fetch_add(tSlice, cuda::memory_order_release);
+        CS_PUBLISH(cs_pub,args.tQ+qIdx,tSlice,subscriberCount,0,ingredients.peerIdx,ingredients.isPeerRemote);
       }
     }
   };
@@ -180,7 +183,9 @@ namespace flashmoe::subscriber
       cuda::ptx::st(cuda::ptx::space_global, tQp, ingredients);
       cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
       // notifies scheduler of work
+      [[maybe_unused]] const auto cs_pub=CS_NOW();
       cuda::std::ignore = tqh.fetch_add(1, cuda::memory_order_release);
+      CS_PUBLISH(cs_pub,tQp,1,1,2,ingredients.peerIdx,ingredients.isPeerRemote);
     }
   };
 
@@ -196,7 +201,9 @@ namespace flashmoe::subscriber
       }
       lTQHead += args.tilesN1;
       cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
+      [[maybe_unused]] const auto cs_pub=CS_NOW();
       cuda::std::ignore = tqh.fetch_add(args.tilesN1, cuda::memory_order_release);
+      CS_PUBLISH(cs_pub,args.tQ+qIdx,args.tilesN1,subscriberCount,2,ingredients.peerIdx,ingredients.isPeerRemote);
     }
   };
 
@@ -321,6 +328,7 @@ namespace flashmoe::subscriber
         const bool ahead = sbs::ahead(sigPayload.stateNumber, currentStateNumber);
         pending -= (expected || ahead)? 1 : 0;
         if (expected && sigPayload.routedTokens > 0) {
+          if(laneId==0){ auto cs_t=CS_NOW(); CS_EVENT(flashmoe::causal::DependencyObserved,cs_t,cs_t,0,1,1,-1,0,pLI.pe,pLI.isRemote); }
           const auto myLocalExIdx = flagIdx % args.nLx;
           const auto lXI = args.lX[myLocalExIdx];
           const auto* packet = symHeap.advance<0, 1>(peerIdx, myLocalExIdx);

@@ -1,0 +1,27 @@
+{
+  "account": "m4999_g",
+  "build_job_id": "62641330",
+  "pilot_job_id": "62641393",
+  "dependency": "afterok:62641330",
+  "cancel_on_invalid_dependency": true,
+  "status_at_last_check": {
+    "build": "COMPLETED 0:0; 00:09:42",
+    "pilot": "COMPLETED 0:0; 00:07:02"
+  },
+  "configuration": {
+    "gpus": 1,
+    "experts": [
+      64,
+      128
+    ],
+    "S": 4096,
+    "H": 2048,
+    "I": 1408,
+    "top_k": 6,
+    "tile_height": 128,
+    "invocations_per_configuration_per_binary": 2
+  },
+  "expected_scratch_directory": "/pscratch/sd/k/kc994/moe/scheduler_profiling/pilot-62641393",
+  "measurements_available": true,
+  "note": "Real GPU measurements exist. No active jobs at inspection. Numerical correctness failed current tolerances; active trace overhead 26\u201344%; no optimization selected."
+}

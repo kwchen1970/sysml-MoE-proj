@@ -1,0 +1,29 @@
+-------------------------------------------------------------------------------
+There are messages associated with the following module(s):
+-------------------------------------------------------------------------------
+
+libfabric/1.20.1:
+   This module is deprecated and will be removed in a future maintenance.
+   Please use the default libfabric instead.
+
+-------------------------------------------------------------------------------
+
+
+The following have been reloaded with a version change:
+  1) cudatoolkit/13.2 => cudatoolkit/12.9
+  2) libfabric/2.3.1 => libfabric/1.20.1
+
+invocation=0 repetition=0 GPUs=1 experts=128
+invocation=1 repetition=1 GPUs=1 experts=128
+invocation=2 repetition=0 GPUs=1 experts=64
+invocation=3 repetition=1 GPUs=1 experts=64
+Results: /pscratch/sd/k/kc994/moe/scheduler_profiling/pilot-62641393/baseline
+invocation=0 repetition=0 GPUs=1 experts=128
+invocation=1 repetition=1 GPUs=1 experts=128
+invocation=2 repetition=0 GPUs=1 experts=64
+invocation=3 repetition=1 GPUs=1 experts=64
+Run analyze_causal.py for lifecycle conservation and correctness/overhead gates.
+Results: /pscratch/sd/k/kc994/moe/scheduler_profiling/pilot-62641393/trace
+Validated 4 captures. Correctness passed: False
+Ready+idle overlap is an opportunity indicator, not automatically avoidable overhead.
+Pilot outputs: /pscratch/sd/k/kc994/moe/scheduler_profiling/pilot-62641393

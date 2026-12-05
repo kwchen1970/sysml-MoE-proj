@@ -1,0 +1,9 @@
+{
+  "captures": 4,
+  "event_conservation_pass": true,
+  "dropped_events": 0,
+  "numerical_correctness_pass": false,
+  "overhead_requires_review": true,
+  "expansion_authorized": false,
+  "note": "Inspect OFF/ON/OFF drift, separate baseline timings, and numerical mismatches before optimization or expansion."
+}

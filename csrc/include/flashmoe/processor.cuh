@@ -10,6 +10,8 @@
 #include <cuda/atomic>
 #include <nvshmem.h>
 
+#include "infra/processor_availability.cuh"
+#include "infra/selection_profile.cuh"
 #include "combine.cuh" //  combine function
 #include "infra/bitset.cuh"
 #include "infra/constants.cuh"
@@ -19,6 +21,7 @@
 #include "tile.cuh" // cublasdx and tileGEMM
 #include "infra/tq.cuh"
 #include "infra/project_trace.cuh"
+#include "infra/scheduler_trace.cuh"
 
 namespace flashmoe::processor
 {
@@ -229,7 +232,9 @@ namespace flashmoe::processor
     if (!threadIdx.x) {
       cuda::atomic_ref<uint, cuda::thread_scope_device> tqh{*(tQH + task.syncIdx)};
       // notify scheduler
+      [[maybe_unused]] const auto cs_pub=CS_NOW();
       cuda::std::ignore = tqh.fetch_add(tasks, cuda::memory_order_release);
+      CS_PUBLISH(cs_pub,tQ,tasks,1,1,ingredients.peerIdx,ingredients.isPeerRemote);
     }
   }
 
@@ -275,6 +280,8 @@ namespace flashmoe::processor
     __shared__ uint globalInterrupt;
     __shared__ uint enqueue;
     TQSignal tqs{0U, 0U};
+    CS_CURRENT();
+    LP_CURRENT();
     static_assert(sizeof(TQSignal) == sizeof(uint64_t) && alignof(TQSignal) == alignof(uint64_t));
     static_assert(sizeof(SignalPayload<PacketStage::last>) == sizeof(uint64_t) &&
       alignof(SignalPayload<PacketStage::last>) == alignof(uint64_t));
@@ -289,6 +296,8 @@ namespace flashmoe::processor
     static_assert(taskWidth > 0 && taskWidth < WARP_SIZE);
     while (!tqs.interrupt) {
       FLASHMOE_TRACE_STATE(flashmoe::project_trace::wait);
+      LP_WAIT_START();
+      CS_PROC(flashmoe::causal::WaitBegin,CS_NOW(),CS_NOW(),0,1,1,blockIdx.x);
       if (threadIdx.x / WARP_SIZE == 0) {
         if (threadIdx.x == 0) {
           cuda::atomic_ref<uint64_t, cuda::thread_scope_device> doorbell{*pA.pDB};
@@ -298,15 +307,18 @@ namespace flashmoe::processor
             payload = cuda::std::bit_cast<TQSignal>(doorbell.load(cuda::memory_order_acquire));
           }
           FLASHMOE_TRACE_STATE(flashmoe::project_trace::other);
+          CS_EVENT(flashmoe::causal::WaitEnd,CS_NOW(),CS_NOW(),0,1,1,blockIdx.x);
+          LP_WAIT_END();
+          if (!payload.interrupt) { CS_OBSERVE(payload.decodeSig()); LP_OBSERVE(); }
           if (payload.interrupt) {
             // we need to clear out our mailbox to ensure it's ready for a subsequent epoch
             constexpr auto TQSZero = cuda::std::bit_cast<uint64_t>(TQSignal{0, 0});
             doorbell.store(TQSZero, cuda::memory_order_relaxed);
           }
           else {
-            cuda::atomic_ref<SQT, cuda::thread_scope_device> sqd{*pA.sQ};
-            // Eagerly indicate readiness for the next task
-            sqd.store(flashmoe::ready, cuda::memory_order_relaxed);
+            // Preserve eager acceptance before computation, not physical idleness.
+            // pA.sQ is a legacy per-processor pointer; recover allocation base.
+            availability::publish(pA.sQ-blockIdx.x,blockIdx.x);
           }
           globalInterrupt = payload.interrupt;
           // replace old payload with new one
@@ -327,6 +339,9 @@ namespace flashmoe::processor
       if (!tqs.interrupt) {
         FLASHMOE_TRACE_STATE(flashmoe::project_trace::task,
           static_cast<unsigned>(currentTask.getTaskType()), currentTask.tileIdx);
+        LP_TASK_START();
+        CS_PROC(flashmoe::causal::TaskStart,CS_NOW(),CS_NOW(),cs_current_key,1,1,blockIdx.x,
+                static_cast<int>(currentTask.getTaskType()),currentTask.pe(),currentTask.isPeerRemote());
         // shared -> registers
         switch (const auto task = currentTask; task.getTaskType()) {
         case TaskType::GEMM0: {
@@ -458,13 +473,16 @@ namespace flashmoe::processor
         }
         break;
         }
-#if FLASHMOE_PROJECT_TRACE
+#if FLASHMOE_PROJECT_TRACE || FLASHMOE_SCHED_TRACE
         __syncthreads(); // trace boundary includes completion by all task threads
         FLASHMOE_TRACE_STATE(flashmoe::project_trace::other);
+        CS_PROC(flashmoe::causal::TaskEnd,CS_NOW(),CS_NOW(),cs_current_key,1,1,blockIdx.x);
 #endif
+        LP_TASK_END(); // thread-0 interval; no extra completion barrier
       }
     }
     FLASHMOE_TRACE_STATE(flashmoe::project_trace::other);
+    CS_PROC(flashmoe::causal::ProcessorEnd,CS_NOW(),CS_NOW(),0,1,1,blockIdx.x);
   }
 }
 #endif //FLASHMOE_COMPUTE_CUH

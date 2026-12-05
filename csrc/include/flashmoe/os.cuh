@@ -242,6 +242,7 @@ namespace flashmoe::os
     __syncthreads();
     // build arguments for scheduler and subscriber
     if (threadIdx.x / WARP_SIZE == 0) {
+      CS_ACTOR(flashmoe::causal::ActorBegin);
       // scheduler
       const auto sO = subscriberTQLength<subscriberCount, WARP_SIZE>(ctx.world,
         ctx.nLx, ecTilesM, E, tilesN0, tilesN1);
@@ -251,8 +252,10 @@ namespace flashmoe::os
       scheduler::start<subscriberCount, pss>(interruptScratch, schedulerBitSet, processors, ctx.processors_v, tilesN1,
       sO, gtQCl, interrupt, tQHeads, gtQHeads, taskBound, rQ, sQ, pDB, ctx.tQ,
       static_cast<uint>(ctx.nLx), static_cast<uint>(ecTilesM));
+      CS_ACTOR(flashmoe::causal::ActorEnd);
     }
     else {
+      CS_ACTOR(flashmoe::causal::ActorBegin);
       const auto tIdx = threadIdx.x - WARP_SIZE;
       subscriber::Args args{
         ctx.signals, ctx.tQ, ctx.GEMM0Staging, senseBitset, subVisitedSet, interrupt, tQHeads,
@@ -260,6 +263,7 @@ namespace flashmoe::os
         ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber
       };
       subscriber::start<topo, subscriberCount, bM, ElementC>(symHeap, args, fSbSL);
+      CS_ACTOR(flashmoe::causal::ActorEnd);
     }
     __syncthreads();
     // ARCH5 NVLINK: GEMM1 CTAs flip sense directly in ctx.consumerCombineBitMap;
