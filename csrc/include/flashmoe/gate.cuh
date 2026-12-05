@@ -84,7 +84,26 @@ namespace flashmoe::gate
     const int k = 0;
     const int EC = 0;
     const int roundEC = 0;
+    // Locality-biased top-k (BT_LOCALITY_LAMBDA). Soft additive bonus on same-node
+    // experts after softmax; combine weights still use unbiased probabilities.
+    const float localityLambda = 0.f;
+    const int epRank = 0;
+    const int expertsPerRank = 0;
+    const int nodeSize = 0;
   };
+
+  /// Same-node bonus for expert `e` relative to this PE's NVLink domain.
+  __device__ __forceinline__
+  SoftType localityBonus(const GateKernelArgs& a, const int e) {
+    if (a.localityLambda == 0.f || a.nodeSize <= 0 || a.expertsPerRank <= 0) {
+      return static_cast<SoftType>(0.f);
+    }
+    const int expertRank = e / a.expertsPerRank;
+    const int expertNode = expertRank / a.nodeSize;
+    const int myNode = a.epRank / a.nodeSize;
+    return expertNode == myNode ? static_cast<SoftType>(a.localityLambda)
+                                : static_cast<SoftType>(0.f);
+  }
 
   /// Fused GEMM, softmax, topKMask, assuming blocks >= tiles.N
   template <
@@ -263,7 +282,8 @@ namespace flashmoe::gate
       auto mCw = static_cast<SoftType>(0.f);
       auto sV = -cuda::std::numeric_limits<SoftType>::infinity();
       uint32_t sIdx = 0;
-      auto lSV = sV;
+      auto lSV = sV;           // unbiased local max (for mCw / payload)
+      auto lSVBiased = sV;     // locality-biased local max (for selection)
       auto lSIdx = sIdx;
       // Now do online top-k mask
       if (threadIdx.x < predicate) {
@@ -274,10 +294,15 @@ namespace flashmoe::gate
           if (shouldSweep) {
             #pragma unroll
             for (int j = 0; j < bN; ++j) {
-              // find local maximum
-              if (!rTK[j] && reginald[j] > lSV) {
-                lSIdx = cute::get<1>(tileCoord) * bN + j;
-                lSV = reginald[j];
+              // Local max under locality-biased score; payload still carries unbiased prob.
+              if (!rTK[j]) {
+                const int eIdx = cute::get<1>(tileCoord) * bN + j;
+                const SoftType biased = reginald[j] + localityBonus(kArgs, eIdx);
+                if (biased > lSVBiased) {
+                  lSIdx = eIdx;
+                  lSV = reginald[j];
+                  lSVBiased = biased;
+                }
               }
             }
             shouldSweep = false;
@@ -293,7 +318,9 @@ namespace flashmoe::gate
               payload = cuda::std::bit_cast<RingTopKPayload>(atomicExch(receiveBox, 0UL));
             }
             unpack_tk_payload(payload, sV, sIdx);
-            if (lSV > sV) {
+            // Peer payload carries unbiased prob; re-apply bonus for fair compare.
+            const SoftType peerBiased = sV + localityBonus(kArgs, static_cast<int>(sIdx));
+            if (lSVBiased > peerBiased) {
               //we either relay the received values or propagate our proposal
               sV = lSV;
               sIdx = lSIdx;
@@ -335,6 +362,7 @@ namespace flashmoe::gate
             // We need to sweep in the next round
             shouldSweep = true;
             lSV = -cuda::std::numeric_limits<SoftType>::infinity();
+            lSVBiased = lSV;
           }
           mCw += sV;
         }
@@ -500,16 +528,21 @@ namespace flashmoe::gate
       }
       // sum of the combine weights per token
       auto mCw = static_cast<SoftType>(0.f);
-      // Now do online top-k mask
+      // Now do online top-k mask (optional locality bias via BT_LOCALITY_LAMBDA)
       if (threadIdx.x < predicate) {
         for (int i = 0; i < kArgs.k; ++i) {
           auto sV = -cuda::std::numeric_limits<SoftType>::infinity();
+          auto sVBiased = sV;
           int sIdx = 0;
           #pragma unroll
           for (int j = 0; j < bN; ++j) {
-            if (reginald[j] > sV && !rTK[j]) {
-              sIdx = j;
-              sV = reginald[j];
+            if (!rTK[j]) {
+              const SoftType biased = reginald[j] + localityBonus(kArgs, j);
+              if (biased > sVBiased) {
+                sIdx = j;
+                sV = reginald[j];
+                sVBiased = biased;
+              }
             }
           }
           #pragma unroll

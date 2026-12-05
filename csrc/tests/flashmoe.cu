@@ -3,12 +3,14 @@
  ******************************************************************************/
 // E2E correctness test and benchmark of fused distributed MoE kernel
 #include <charconv>
+#include <cstdlib>
 #include <limits>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <random> // for seeds
 #include <stdexcept>
+#include <vector>
 
 #include <mpi.h>
 
@@ -558,6 +560,18 @@ void kickstart(const Options& opts) {
     opts.S, opts.H, opts.I, opts.E, opts.EC, Arch, mt, bM, isGated ? swishAlpha : 1.f, isGated ? swishBeta : 1.f
   };
 
+  // Locality-biased top-k: BT_LOCALITY_LAMBDA adds soft bonus to same-node experts.
+  float localityLambda = 0.f;
+  if (const char* envLam = std::getenv("BT_LOCALITY_LAMBDA")) {
+    try { localityLambda = std::stof(envLam); } catch (...) {
+      throw std::invalid_argument("BT_LOCALITY_LAMBDA must be a float");
+    }
+  }
+  int nodeSize = world;
+  if (nvshmemx_init_status() != NVSHMEM_STATUS_NOT_INITIALIZED) {
+    const int shared = nvshmem_team_n_pes(NVSHMEM_TEAM_SHARED_INDEX);
+    if (shared > 0) nodeSize = shared;
+  }
   const flashmoe::gate::GateKernelArgs gkArgs{
     .tokens = reinterpret_cast<const cuda::std::byte*>(tokens),
     .weights = reinterpret_cast<const cuda::std::byte*>(gateWeights),
@@ -568,11 +582,50 @@ void kickstart(const Options& opts) {
     .E = static_cast<int>(opts.E),
     .k = static_cast<int>(opts.k),
     .EC = static_cast<int>(opts.EC),
-    .roundEC = cute::ceil_div(static_cast<int>(opts.EC), bM) * bM
+    .roundEC = cute::ceil_div(static_cast<int>(opts.EC), bM) * bM,
+    .localityLambda = localityLambda,
+    .epRank = static_cast<int>(epRank),
+    .expertsPerRank = static_cast<int>(numLocalExperts),
+    .nodeSize = nodeSize
   };
   // run fused gate to populate tokenIndices and expertCounts
   flashmoe::gate::forwardKernel<GateTile, Arch, gateThreads, grl, sro, rl, AccumType, Element>
   <<<gateBlocks, gateThreads, gateShared, stream>>>(gkArgs, gateCtx);
+  // Host-side remote-traffic breakdown (token,expert) pairs after gate.
+  {
+    std::vector<int> hc(opts.E);
+    CHECK_CUDA(cudaMemcpyAsync(hc.data(), expertCounts, sizeof(int) * opts.E, cudaMemcpyDeviceToHost, stream));
+    CHECK_CUDA(cudaStreamSynchronize(stream));
+    long long sameGpu = 0, sameNode = 0, remoteNode = 0;
+    const int myNode = static_cast<int>(epRank) / nodeSize;
+    const int roundEC = cute::ceil_div(static_cast<int>(opts.EC), bM) * bM;
+    for (size_t e = 0; e < opts.E; ++e) {
+      const int n = std::min(hc[e], static_cast<int>(opts.EC));
+      if (n <= 0) continue;
+      const int eRank = expertToEpRank[e];
+      const int eNode = eRank / nodeSize;
+      long long pair = n; // each routed slot is one (token,expert)
+      if (eRank == static_cast<int>(epRank)) sameGpu += pair;
+      else if (eNode == myNode) sameNode += pair;
+      else remoteNode += pair;
+    }
+    long long localSameGpu = sameGpu, localSameNode = sameNode, localRemote = remoteNode;
+    long long gSameGpu = 0, gSameNode = 0, gRemote = 0;
+    MPI_Reduce(&localSameGpu, &gSameGpu, 1, MPI_LONG_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
+    MPI_Reduce(&localSameNode, &gSameNode, 1, MPI_LONG_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
+    MPI_Reduce(&localRemote, &gRemote, 1, MPI_LONG_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
+    if (epRank == 0) {
+      const long long total = gSameGpu + gSameNode + gRemote;
+      const double inv = total > 0 ? 1.0 / static_cast<double>(total) : 0.0;
+      printf("LOCSTAT,lambda=%.6g,world=%d,nodeSize=%d,S=%lu,E=%lu,k=%lu,"
+             "same_gpu=%lld,same_node_offgpu=%lld,remote_node=%lld,total=%lld,"
+             "frac_same_gpu=%.6f,frac_same_node=%.6f,frac_remote=%.6f\n",
+             localityLambda, world, nodeSize, opts.S, opts.E, opts.k,
+             gSameGpu, gSameNode, gRemote, total,
+             gSameGpu * inv, (gSameGpu + gSameNode) * inv, gRemote * inv);
+      fflush(stdout);
+    }
+  }
   auto flashMK = [&](const flashmoe::Topology topology, const uint& k_runs) {
     if (topology == flashmoe::Topology::NVLINK_ONLY) {
       for (int i = 0; i < k_runs; ++i) {
