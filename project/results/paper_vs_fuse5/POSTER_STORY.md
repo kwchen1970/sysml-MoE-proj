@@ -19,7 +19,18 @@ Store: `/Users/ryanfujii/Library/Application Support/Cursor/AgentStores/cursor_a
 | FUSE3 scan | Peer-major thrash → expert-major L2 reuse | ![fuse3](diagrams/04_fuse3_scan.png) | `/Users/ryanfujii/CS5470/sysml-MoE-proj/project/results/paper_vs_fuse5/diagrams/04_fuse3_scan.png` |
 | FUSE5 combine | CAS contention → pair buffers + add | ![fuse5](diagrams/05_fuse5_combine.png) | `/Users/ryanfujii/CS5470/sysml-MoE-proj/project/results/paper_vs_fuse5/diagrams/05_fuse5_combine.png` |
 
+| Slab / peer glossary | What a slab and peer are; why scan order matters | ![slab peer](diagrams/06_slab_peer_explained.png) | `/Users/ryanfujii/CS5470/sysml-MoE-proj/project/results/paper_vs_fuse5/diagrams/06_slab_peer_explained.png` |
+
 SVG originals sit beside each PNG (same basename).
+
+### Glossary (quick)
+
+- **Rank** — GPU’s ID in the job (`0 … W−1`).
+- **Peer** — another rank (source GPU), not another expert.
+- **Slab** — up to `EC` token rows that **one rank** sends to **one expert** (`EC ≈ S·k/E`).
+- **Peers of expert E** — the W slabs arriving for E (one from each rank).
+- **Expert-major** — process all peers of E0, then E1, … (weights stay in L2).
+- **Peer-major** — process all experts of P0, then P1, … (weights thrash).
 
 ### Result graphs (this folder)
 
