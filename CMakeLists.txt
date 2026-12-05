@@ -14,6 +14,8 @@ endif()
 # -------------------------------------------------------
 add_library(flashmoe INTERFACE)
 add_library(flashmoe::flashmoe ALIAS flashmoe)
+include(${CMAKE_CURRENT_LIST_DIR}/csrc/cmake/SchedulerOptions.cmake)
+flashmoe_scheduler_options(flashmoe INTERFACE)
 
 target_include_directories(flashmoe INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/csrc/include>
