@@ -56,23 +56,14 @@ namespace flashmoe::dedup {
     packReturnMetaKernel<<<grid, tb, 0, stream>>>(tps, counts, slotRanks, dd, EC, roundEC);
   }
 
-  // metaRecv for homePeer lives on the same-lr mirror PE (dispatch put target).
-  __device__ __forceinline__
-  const uint32_t* metaForHomePeer(const Params& dd, const int homePeer, const int rn,
-                                  const int epRank) {
-    const uint32_t* local = dd.metaRecv + static_cast<size_t>(rn) * dd.metaWords;
-    const int homeLr = homePeer % dd.nodeSize;
-    if (homeLr == (epRank % dd.nodeSize)) return local;
-    const int mirrorEp = static_cast<int>(dd.myNode) * dd.nodeSize + homeLr;
-    return static_cast<const uint32_t*>(nvshmem_ptr(const_cast<uint32_t*>(local), dd.peOfEp[mirrorEp]));
-  }
-
-  // Last GEMM1 M-tile for a remote home peer: copy staging → mirror gather, bump done.
+  // Last GEMM1 M-tile for a remote home peer: copy staging → mirror gather, set per-expert done.
+  // `routedIn` is task.M() (bM-padded); clamped to roundEC. Never remote-reads metaRecv.
   template <int threads>
   __device__ __forceinline__
   void publishReturnSlab(const Params& dd, const Heap& symHeap, const int homePeer,
                          const int localExpertIdx, const int epRank, const int nLx,
-                         const int H, const int roundEC, const int routed) {
+                         const int H, const int roundEC, const int routedIn) {
+    const int routed = routedIn < roundEC ? routedIn : roundEC;
     if (!dd.returnDedup || routed <= 0 || !dd.retGather) return;
     const int homeNode = homePeer / dd.nodeSize;
     if (homeNode == static_cast<int>(dd.myNode)) return;
@@ -84,30 +75,15 @@ namespace flashmoe::dedup {
     const size_t rowBytes = static_cast<size_t>(H) * 2;
     auto* src = symHeap.advance<1, 0>(homePeer, localExpertIdx);
     auto* gather = dd.retGather + (static_cast<size_t>(rn) * dd.epn + eNode) * roundEC * rowBytes;
-    const int rowVecs = static_cast<int>(rowBytes / sizeof(uint4));
+    const size_t doneIdx = static_cast<size_t>(rn) * dd.epn + eNode;
 
-    void* remote = nvshmem_ptr(gather, mirrorGlobalPe);
-    if (remote != nullptr) {
-      auto* d = reinterpret_cast<uint4*>(remote);
-      const auto* s = reinterpret_cast<const uint4*>(src);
-      for (int r = 0; r < routed; ++r)
-        for (int k = static_cast<int>(threadIdx.x); k < rowVecs; k += threads)
-          d[static_cast<size_t>(r) * rowVecs + k] = s[static_cast<size_t>(r) * rowVecs + k];
-      __syncthreads();
-      if (!threadIdx.x) __threadfence_system();
-    } else if (!threadIdx.x) {
+    // Always use NVSHMEM RMA (not nvshmem_ptr deref). Direct peer mapped stores of
+    // retGather/retDone illegally faulted on Perlmutter multi-node (g8/g16) even for
+    // same-node mirrors under libfabric; putmem/atomic_set are the safe path.
+    if (!threadIdx.x) {
       nvshmem_putmem_nbi(gather, src, static_cast<size_t>(routed) * rowBytes, mirrorGlobalPe);
       nvshmem_quiet();
-    }
-    __syncthreads();
-    if (!threadIdx.x) {
-      __threadfence_system();
-      uint32_t* remoteDone = static_cast<uint32_t*>(nvshmem_ptr(dd.retDone, mirrorGlobalPe));
-      if (remoteDone) {
-        cuda::atomic_ref<uint32_t, cuda::thread_scope_system> dref{
-          remoteDone[static_cast<size_t>(rn) * dd.nodeSize + mirrorLr]};
-        dref.fetch_add(1U, cuda::memory_order_release);
-      }
+      nvshmem_uint32_atomic_set(dd.retDone + doneIdx, 1U, mirrorGlobalPe);
     }
     __syncthreads();
   }
@@ -127,6 +103,7 @@ namespace flashmoe::dedup {
     const int homePeer = srcNode * dd.nodeSize + myLr;
     if (homePeer >= world) return;
 
+    // Aggregator CTA runs on the home-lr mirror, so metaRecv is local.
     const uint32_t* meta = dd.metaRecv + static_cast<size_t>(rn) * dd.metaWords;
     __shared__ uint32_t sExpect;
     if (!threadIdx.x) {
@@ -137,7 +114,6 @@ namespace flashmoe::dedup {
     __syncthreads();
     const uint32_t expect = sExpect;
 
-    uint32_t* donePtr = dd.retDone + static_cast<size_t>(rn) * dd.nodeSize + myLr;
     if (expect == 0) {
       if (!threadIdx.x) {
         const int recvSl = srcSlot(dd.myNode, srcNode);
@@ -153,10 +129,21 @@ namespace flashmoe::dedup {
       __syncthreads();
       return;
     }
+
+    // Wait for each expert with work; per-expert flags avoid expect/counter races.
     if (!threadIdx.x) {
-      while (cuda::atomic_ref<uint32_t, cuda::thread_scope_system>{*donePtr}
-               .load(cuda::memory_order_acquire) < expect) {}
+      for (int e = 0; e < dd.epn; ++e) {
+        if (meta[e] == 0) continue;
+        uint32_t* donePtr = dd.retDone + static_cast<size_t>(rn) * dd.epn + e;
+        while (cuda::atomic_ref<uint32_t, cuda::thread_scope_system>{*donePtr}
+                 .load(cuda::memory_order_acquire) == 0U) {}
+      }
       __threadfence_system();
+      for (int e = 0; e < dd.epn; ++e) {
+        if (meta[e] == 0) continue;
+        cuda::atomic_ref<uint32_t, cuda::thread_scope_system>{
+          dd.retDone[static_cast<size_t>(rn) * dd.epn + e]}.store(0U, cuda::memory_order_relaxed);
+      }
     }
     __syncthreads();
 
@@ -176,12 +163,14 @@ namespace flashmoe::dedup {
     __syncthreads();
 
     for (int eNode = 0; eNode < dd.epn; ++eNode) {
-      const int cnt = static_cast<int>(meta[eNode]);
+      const int cnt = static_cast<int>(meta[eNode] < static_cast<uint32_t>(roundEC)
+                                         ? meta[eNode] : static_cast<uint32_t>(roundEC));
       for (int j = 0; j < cnt; ++j) {
         const uint32_t tok = tokMeta[static_cast<size_t>(eNode) * roundEC + j];
         bool skip = false;
         for (int e2 = 0; e2 < eNode && !skip; ++e2) {
-          const int c2 = static_cast<int>(meta[e2]);
+          const int c2 = static_cast<int>(meta[e2] < static_cast<uint32_t>(roundEC)
+                                            ? meta[e2] : static_cast<uint32_t>(roundEC));
           for (int j2 = 0; j2 < c2; ++j2)
             if (tokMeta[static_cast<size_t>(e2) * roundEC + j2] == tok) { skip = true; break; }
         }
@@ -195,7 +184,8 @@ namespace flashmoe::dedup {
           if (sFlags & RET_FULL) {
             for (int e2 = 0; e2 < dd.epn; ++e2) {
               if (e2 == eNode) continue;
-              const int c2 = static_cast<int>(meta[e2]);
+              const int c2 = static_cast<int>(meta[e2] < static_cast<uint32_t>(roundEC)
+                                                ? meta[e2] : static_cast<uint32_t>(roundEC));
               for (int j2 = 0; j2 < c2; ++j2) {
                 if (tokMeta[static_cast<size_t>(e2) * roundEC + j2] == tok) {
                   sE1 = e2; sJ1 = j2;
@@ -208,6 +198,11 @@ namespace flashmoe::dedup {
           }
         }
         __syncthreads();
+
+        if (sNUnique >= dd.S) {
+          __syncthreads();
+          continue;
+        }
 
         const auto* row0 = reinterpret_cast<const uint4*>(
           dd.retGather + (static_cast<size_t>(rn) * dd.epn + sE0) * roundEC * rowBytes +
@@ -245,11 +240,11 @@ namespace flashmoe::dedup {
       dd.retHdrSend[static_cast<size_t>(rn) * (2 + dd.S) + 1] = stateNumber;
       __threadfence();
       const int recvSl = srcSlot(dd.myNode, srcNode);
-      const size_t rowBytes = static_cast<size_t>(H) * 2;
+      const size_t rb = static_cast<size_t>(H) * 2;
       if (sNUnique) {
-        nvshmem_putmem_nbi(dd.retRecv + static_cast<size_t>(recvSl) * dd.S * rowBytes,
-                           dd.retCompact + static_cast<size_t>(rn) * dd.S * rowBytes,
-                           static_cast<size_t>(sNUnique) * rowBytes, dd.peOfEp[homePeer]);
+        nvshmem_putmem_nbi(dd.retRecv + static_cast<size_t>(recvSl) * dd.S * rb,
+                           dd.retCompact + static_cast<size_t>(rn) * dd.S * rb,
+                           static_cast<size_t>(sNUnique) * rb, dd.peOfEp[homePeer]);
       }
       nvshmem_putmem_signal_nbi(
         dd.retHdrRecv + static_cast<size_t>(recvSl) * (2 + dd.S),
@@ -257,7 +252,6 @@ namespace flashmoe::dedup {
         sizeof(uint32_t) * (2 + sNUnique), dd.retSig + recvSl,
         cuda::std::bit_cast<uint64_t>(SignalPayload<PacketStage::initial>{sNUnique, 0U, stateNumber}),
         NVSHMEM_SIGNAL_SET, dd.peOfEp[homePeer]);
-      cuda::atomic_ref<uint32_t, cuda::thread_scope_system>{*donePtr}.store(0, cuda::memory_order_relaxed);
     }
     __syncthreads();
   }
@@ -282,13 +276,15 @@ namespace flashmoe::dedup {
       __threadfence();
     }
     __syncthreads();
-    const uint32_t nUnique = dd.retHdrRecv[static_cast<size_t>(rn) * (2 + dd.S)];
+    uint32_t nUnique = dd.retHdrRecv[static_cast<size_t>(rn) * (2 + dd.S)];
+    if (nUnique > dd.S) nUnique = dd.S;
     const uint32_t* hdr = dd.retHdrRecv + static_cast<size_t>(rn) * (2 + dd.S) + 2;
     const auto* rows = reinterpret_cast<const uint4*>(
       dd.retRecv + static_cast<size_t>(rn) * dd.S * static_cast<size_t>(H) * 2);
     for (uint32_t i = 0; i < nUnique; ++i) {
       const uint32_t h = hdr[i];
       const uint32_t tok = (h >> 8) & 0x00FFFFFFU;
+      if (tok >= dd.S) continue;
       const uint8_t slot = static_cast<uint8_t>(h & 0xFFU);
       const bool full = (h & RET_FULL) != 0;
       __nv_bfloat16* base = (full || slot == 0) ? moeOut : (scratchOut ? scratchOut : moeOut);

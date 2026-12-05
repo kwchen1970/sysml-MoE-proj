@@ -325,7 +325,11 @@ namespace flashmoe::moe
           cudaMemsetAsync(ctx.dd.retMCnt, 0, sizeof(uint32_t) * ctx.world * ctx.nLx, stream);
           if (ctx.dd.retDone) {
             cudaMemsetAsync(ctx.dd.retDone, 0,
-              sizeof(uint32_t) * (ctx.dd.nodes - 1) * ctx.dd.nodeSize, stream);
+              sizeof(uint32_t) * (ctx.dd.nodes - 1) * ctx.dd.epn, stream);
+          }
+          if (ctx.dd.retSig) {
+            // Ground signals so applyReturn cannot false-match a recycled stateNumber.
+            cudaMemsetAsync(ctx.dd.retSig, 0, sizeof(uint64_t) * (ctx.dd.nodes - 1), stream);
           }
         }
       }

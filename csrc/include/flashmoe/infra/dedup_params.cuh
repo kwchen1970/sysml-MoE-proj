@@ -32,7 +32,7 @@ namespace flashmoe::dedup {
     // BT-DEDUP-2
     uint16_t returnDedup = 0;
     uint32_t* retPair = nullptr;          // local [nodes, S] expert-count per token on dest node
-    uint32_t* retDone = nullptr;          // symmetric [(nodes-1), nodeSize] expert-finish counters
+    uint32_t* retDone = nullptr;          // symmetric [(nodes-1), epn] per-expert finish flags
     uint32_t* retMCnt = nullptr;          // local [world, nLx] M-tile completion counters
     cuda::std::byte* retGather = nullptr; // symmetric [(nodes-1), epn, roundEC, H]
     cuda::std::byte* retCompact = nullptr;// local/symmetric [(nodes-1), S, H] pre-put compact
