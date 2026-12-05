@@ -8,10 +8,11 @@
  * GEMM/combine still see bf16: cast at put (quantize) and after get (dequant).
  * Compile with -DFLASHMOE_WIRE_COMPRESS=1. NVLink / local paths are untouched.
  *
- * In-place bf16→int8 aliases the same bytes: int8[idx] clobbers Element[idx/2].
- * Quantize therefore read→barrier→write in register-backed chunks. Dequant
- * expands high→low (Element stores land past unread int8), so a single
- * barrier after parking scales is enough.
+ * In-place bf16↔int8 aliases the same bytes: int8[idx] clobbers Element[idx/2].
+ * Quantize: read→barrier→write in register-backed chunks (K=16).
+ * Dequant: high→low alone is safe for a single thread, but a warp/CTA stripe
+ * with L<=31 still has same-round alias races (idx writes clobber i8[2*idx]
+ * owned by another lane). Always read→barrier→write with a uniform trip count.
  ******************************************************************************/
 #ifndef FLASHMOE_WIRE_COMPRESS_CUH
 #define FLASHMOE_WIRE_COMPRESS_CUH
@@ -120,9 +121,14 @@ void quantizeCta(Element* __restrict__ buf,
   __syncthreads();
 }
 
+__device__ __forceinline__
+void groupBarrier(const unsigned stride) {
+  if (stride >= 32u) {
+    __syncwarp();
+  }
+}
+
 /// Group-cooperative in-place dequant (warp or CTA). scaleSmem length >= nRows.
-/// Park scales in smem, then expand high→low so Element stores cannot clobber
-/// unread int8 (stores at byte 2*idx land past unread indices < idx).
 template <typename Element>
 __device__ __forceinline__
 void dequantGroup(Element* __restrict__ buf,
@@ -138,19 +144,26 @@ void dequantGroup(Element* __restrict__ buf,
   for (unsigned r = lane; r < nRows; r += stride) {
     scaleSmem[r] = scalesIn[r];
   }
-  if (stride >= 32u) {
-    __syncwarp();
-  }
+  groupBarrier(stride);
 
-  for (int idx = static_cast<int>(nElem) - 1 - static_cast<int>(lane);
-       idx >= 0;
-       idx -= static_cast<int>(stride)) {
-    const unsigned r = static_cast<unsigned>(idx) / H;
-    const float v = static_cast<float>(i8[idx]) * scaleSmem[r];
-    buf[idx] = fromFloat<Element>(v);
-  }
-  if (stride >= 32u) {
-    __syncwarp();
+  // Uniform trip count so __syncwarp cannot hang when lanes would otherwise
+  // exit the high→low loop at different iterations.
+  const int nIters = static_cast<int>((nElem + stride - 1) / stride);
+  for (int iter = 0; iter < nIters; ++iter) {
+    const int idx = static_cast<int>(nElem) - 1 - static_cast<int>(lane)
+                  - iter * static_cast<int>(stride);
+    Element e{};
+    const bool active = idx >= 0;
+    if (active) {
+      const unsigned r = static_cast<unsigned>(idx) / H;
+      const float v = static_cast<float>(i8[idx]) * scaleSmem[r];
+      e = fromFloat<Element>(v);
+    }
+    groupBarrier(stride);
+    if (active) {
+      buf[idx] = e;
+    }
+    groupBarrier(stride);
   }
 }
 
@@ -170,14 +183,24 @@ void dequantCta(Element* __restrict__ buf,
     scaleSmem[r] = scalesIn[r];
   }
   __syncthreads();
-  for (int idx = static_cast<int>(nElem) - 1 - static_cast<int>(threadIdx.x);
-       idx >= 0;
-       idx -= static_cast<int>(threads)) {
-    const unsigned r = static_cast<unsigned>(idx) / H;
-    const float v = static_cast<float>(i8[idx]) * scaleSmem[r];
-    buf[idx] = fromFloat<Element>(v);
+
+  const int nIters = static_cast<int>((nElem + threads - 1) / threads);
+  for (int iter = 0; iter < nIters; ++iter) {
+    const int idx = static_cast<int>(nElem) - 1 - static_cast<int>(threadIdx.x)
+                  - iter * static_cast<int>(threads);
+    Element e{};
+    const bool active = idx >= 0;
+    if (active) {
+      const unsigned r = static_cast<unsigned>(idx) / H;
+      const float v = static_cast<float>(i8[idx]) * scaleSmem[r];
+      e = fromFloat<Element>(v);
+    }
+    __syncthreads();
+    if (active) {
+      buf[idx] = e;
+    }
+    __syncthreads();
   }
-  __syncthreads();
 }
 
 /// Host/CPU roundtrip for unit tests (Element = float storage in test).
