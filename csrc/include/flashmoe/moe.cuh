@@ -323,6 +323,10 @@ namespace flashmoe::moe
         dedup::buildReturnMaps(ctx.tokenIndices, kArgs.expertCounts, ctx.dd, ctx.E, ctx.EC, roundEC, stream);
         if (ctx.dd.returnDedup && ctx.dd.retMCnt) {
           cudaMemsetAsync(ctx.dd.retMCnt, 0, sizeof(uint32_t) * ctx.world * ctx.nLx, stream);
+          if (ctx.dd.retDone) {
+            cudaMemsetAsync(ctx.dd.retDone, 0,
+              sizeof(uint32_t) * (ctx.dd.nodes - 1) * ctx.dd.nodeSize, stream);
+          }
         }
       }
     }
