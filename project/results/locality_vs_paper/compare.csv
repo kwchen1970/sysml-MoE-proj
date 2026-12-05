@@ -1,0 +1,4 @@
+case,ngpu,S,E,I,paper_ms,fuse5_ms,loc_lambda02_ms,speedup_loc_vs_paper,speedup_fuse5_vs_paper,frac_remote_loc,note
+g8_S4096_E32_I2048,8,4096,32,2048,3.0268,3.0450,1.9631,1.5418,0.9940,0.3632,"paper/fuse5=T2C; loc=job 62715817 λ=0.2 median 3 rounds; not paired"
+g8_S16384_E32_I2048,8,16384,32,2048,12.1024,12.2541,7.6142,1.5894,0.9876,0.3633,"paper/fuse5=T2C; loc=job 62715818 λ=0.2 median 3 rounds; not paired"
+g16_S4096_E32_I2048,16,4096,32,2048,5.0271,4.8553,3.0272,1.6606,1.0354,0.6340,"paper/fuse5=T2C; loc=job 62715819 λ=0.2 median 3 rounds; not paired"
