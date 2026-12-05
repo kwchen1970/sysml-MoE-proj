@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420">
+  <rect width="960" height="420" fill="#f7f4ef"/>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1a1a1a"/>
+    </marker>
+    <marker id="arrowBefore" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#c45c26"/>
+    </marker>
+    <marker id="arrowAfter" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1f6f5b"/>
+    </marker>
+  </defs>
+  <text x="28" y="36" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#1a1a1a">FUSE1 · adaptive tile height</text><text x="28" y="58" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" fill="#5c5c5c">When expert capacity EC≤64, a 128-row tile is ≥50% padding — switch to bM=64</text>
+  <rect x="40" y="80" width="420" height="290" rx="10" fill="#ffffff" stroke="#d0cbc3" stroke-width="1.5"/>
+  <rect x="40" y="80" width="420" height="34" rx="10" fill="#c45c26"/>
+  <rect x="40" y="98" width="420" height="16" fill="#c45c26"/>
+  <text x="250.0" y="102" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#fff">BEFORE · bM=128 always</text>
+<rect x="90" y="140" width="320" height="140" rx="8" fill="#f3e7df" stroke="#c45c26" stroke-width="2"/><rect x="90" y="140" width="320" height="70" rx="0" fill="#c45c26" opacity="0.55"/><text x="250" y="182" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#fff">64 valid rows</text><text x="250" y="252" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#c45c26">64 padded / empty</text><text x="250" y="310" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#c45c26">Pay full GEMM + weight traffic</text><text x="250" y="340" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" fill="#5c5c5c">EC=64  (e.g. S=4096, E=128)</text>
+  <rect x="500" y="80" width="420" height="290" rx="10" fill="#ffffff" stroke="#d0cbc3" stroke-width="1.5"/>
+  <rect x="500" y="80" width="420" height="34" rx="10" fill="#1f6f5b"/>
+  <rect x="500" y="98" width="420" height="16" fill="#1f6f5b"/>
+  <text x="710.0" y="102" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#fff">AFTER · bM=64 iff EC≤64</text>
+<rect x="550" y="155" width="320" height="70" rx="8" fill="#1f6f5b" opacity="0.75" stroke="#1f6f5b" stroke-width="2"/><text x="710" y="197" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#fff">64 valid rows · full tile</text><text x="710" y="265" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#1f6f5b">No empty multiply</text><text x="710" y="310" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#5c5c5c">EC≥128 keeps bM=128 (unchanged)</text><text x="710" y="340" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#1f6f5b">T2C: g4 E128 ~1.32× vs paper</text><text x="28" y="400" text-anchor="start" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" fill="#5c5c5c">Rule: useBM64 = (EC ≤ 64) &amp;&amp; (S % 64 == 0)  ·  avoids ARCH34 global-bM=64 ban</text>
+</svg>
