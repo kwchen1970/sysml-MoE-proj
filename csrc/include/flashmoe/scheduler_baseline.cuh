@@ -15,11 +15,16 @@
 #include <cute/numeric/integral_constant.hpp>
 #include <cutlass/array.h>
 
+#include "infra/affinity.cuh"
 #include "infra/constants.cuh"
 #include "infra/bitset.cuh"
 #include "infra/checks.cuh"
 #include "infra/dq.cuh"
+#include "infra/task.cuh"
 #include "infra/tq.cuh"
+#include "infra/scheduler_trace.cuh"
+#include "infra/processor_availability.cuh"
+#include "infra/selection_profile.cuh"
 
 namespace flashmoe::scheduler
 {
@@ -56,7 +61,11 @@ namespace flashmoe::scheduler
         auto* __restrict__ pdbAddr = reinterpret_cast<uint64_t*>(pDB + wSet[l]);
         cuda::atomic_ref<uint64_t, cuda::thread_scope_device> pdb{*pdbAddr};
         sig.encodeSig(DQ::next<dqt, nQ>(qIdx, k * wSet.size() + l));
+        [[maybe_unused]] const auto cs_assignment=CS_NOW();
+        LP_ASSIGN(wSet[l]);
         pdb.store(cuda::std::bit_cast<uint64_t>(sig), cuda::memory_order_release);
+        CS_EVENT(flashmoe::causal::Assign,cs_assignment,CS_NOW(),
+          DQ::next<dqt,nQ>(qIdx,k*wSet.size()+l),1,1,wSet[l]);
       }
     }
     // Residual scheduling
@@ -73,7 +82,11 @@ namespace flashmoe::scheduler
         auto* __restrict__ pdbAddr = reinterpret_cast<uint64_t*>(pDB + wSet[l]);
         cuda::atomic_ref<uint64_t, cuda::thread_scope_device> pdb{*pdbAddr};
         sig.encodeSig(DQ::next<dqt, nQ>(qIdx, cSetB * wSet.size() + l));
+        [[maybe_unused]] const auto cs_assignment=CS_NOW();
+        LP_ASSIGN(wSet[l]);
         pdb.store(cuda::std::bit_cast<uint64_t>(sig), cuda::memory_order_release);
+        CS_EVENT(flashmoe::causal::Assign,cs_assignment,CS_NOW(),
+          DQ::next<dqt,nQ>(qIdx,cSetB*wSet.size()+l),1,1,wSet[l]);
       }
     }
   }
@@ -111,6 +124,42 @@ namespace flashmoe::scheduler
     while (taskTally) {
       // Find processors if we are not currently aware of any
       while (!processorTally) {
+        CS_SCAN(cs_processor_scan,1);
+        LP_SCAN(lp_selection);
+#if FLASHMOE_PROCESSOR_BITMAP
+        // Single consumer warp. Different lanes claim disjoint words. Popcount
+        // plus CUB compacts all claims into existing rQ; ffs enumerates set bits.
+        // ALL credits are retained even when only part of the batch is used.
+        const unsigned words=(processors+31)/32;
+        unsigned collected=0;
+        for(unsigned base=0;base<words;base+=schedulerCount){
+          unsigned mask=0,word=0;
+          if(base+threadIdx.x<words){
+            word=(base+threadIdx.x+gRQIdx/32)%words;
+            mask=availability::claim_word(sQ,word);
+            CS_CHECK(cs_processor_scan,mask);
+            LP_CHECK(lp_selection,mask);
+          }
+          const unsigned count=__popc(mask);
+          unsigned prefix,total;
+          __syncwarp();
+          WarpScan(wSt).InclusiveSum(count,prefix,total);
+          prefix-=count;
+          // Word and bit ordering rotates with rQ cursor. No credit is thrown
+          // away: unconsumed credits retain FIFO position, preventing starvation.
+          const unsigned shift=gRQIdx%32;
+          unsigned rotated=shift?((mask>>shift)|(mask<<(32-shift))):mask;
+          while(rotated){
+            const unsigned bit=__ffs(rotated)-1;
+            const unsigned pid=word*32+(bit+shift)%32;
+            rQ[circularIdx(gRQIdx+prefixTaskSum+collected+prefix++,processors_v)]=pid;
+            rotated&=rotated-1;
+          }
+          collected+=total;
+          __syncwarp();
+        }
+        processorTally=collected;
+#else
         cutlass::Array<uint, processor_state_size> sQState{};
         // sweep sQ to identify ready processes
         uint lPt = 0U; // local processor tally
@@ -118,8 +167,9 @@ namespace flashmoe::scheduler
         for (int j = 0; j < sQState.size(); ++j) {
           const auto idx = j * schedulerCount + threadIdx.x;
           if (idx < processors) {
-            const auto readiness = atomicExch(sQ + (j * schedulerCount + threadIdx.x),
-                                              observed) == ready;
+            const auto readiness = availability::claim_one(sQ,idx);
+            CS_CHECK(cs_processor_scan,readiness);
+            LP_CHECK(lp_selection,readiness);
             lPt += readiness;
             sQState[j] = readiness;
           }
@@ -143,6 +193,7 @@ namespace flashmoe::scheduler
           // Below ensures writes to rQ in shared memory are visible warp-wide before consumption
           __syncwarp();
         }
+#endif
       }
       // schedule tasks
       const auto tasks = cute::min(processorTally, taskTally);
@@ -289,7 +340,7 @@ namespace flashmoe::scheduler
       for (uint j = 0; j < sQState.size(); ++j) {
         if (sQState[j]) {
           const auto pid = pids[j];
-          const auto isReady = atomicExch(sQ + pid, observed) == ready;
+          const auto isReady = availability::claim_one(sQ,pid);
           sQState[j] = !isReady;
           if (isReady) {
             // interrupt processor
@@ -300,6 +351,198 @@ namespace flashmoe::scheduler
           }
         }
       }
+    }
+  }
+
+  // Issue at most one wave of free CTAs, preferring two experts whose weights
+  // fit together in L2. Global (GEMM1) queues are consumed only when this
+  // wave actually takes them, so a deferred queue stays visible.
+  template <
+    unsigned int subscribers,
+    int processor_state_size
+  >
+  __device__ __forceinline__
+  void runAffinity(cutlass::Array<TQState, (subscribers / SCHEDULER_COUNT) + QUEUE_STATE_SIZE>& tqState,
+                   const uint& processors,
+                   const cuda::fast_mod_div<uint>& processors_v,
+                   const unsigned int& tilesN1,
+                   const unsigned int& sO,
+                   const unsigned int& gtQCL,
+                   BitSet* __restrict__ const& bitSet,
+                   unsigned int* __restrict__ const& tQHeads,
+                   unsigned int* __restrict__ const& gtQHeads,
+                   unsigned int* __restrict__ const& taskBound,
+                   uint* __restrict__ const& rQ,
+                   unsigned int* __restrict__ const& sQ,
+                   TQSignal* __restrict__ const& pDB,
+                   Task* __restrict__ const& tQ,
+                   const uint& nLx,
+                   const uint& ecTilesM,
+                   const uint& dT,
+                   uint& gRQIdx,
+                   uint& processorTally,
+                   uint& scheduled,
+                   uint& tTB) {
+    constexpr auto schedulerCount = SCHEDULER_COUNT;
+    constexpr int sL = static_cast<int>(subscribers / schedulerCount);
+    constexpr auto dQL = QUEUE_STATE_SIZE;
+    constexpr auto bSw = sizeof(uint) * 8U;
+    constexpr int kLocal = sL + dQL;
+    constexpr int subCount = static_cast<int>(subscribers);
+    constexpr int schedCount = schedulerCount;
+    static_assert(kLocal <= 24);
+    __shared__ unsigned affHist[256];
+    __shared__ unsigned affChoice[2];
+    __shared__ unsigned affLaneHot[32];
+    __shared__ unsigned affLaneCold[32];
+    __shared__ unsigned affHotBudget[32];
+    __shared__ unsigned affColdBudget[32];
+
+    unsigned sticky0 = kNoExpert;
+    unsigned sticky1 = kNoExpert;
+    uint window = 0;
+    const uint nWindows = dT + 1;
+    while (scheduled < tTB) {
+      LocalQueue local[kLocal];
+      unsigned take[kLocal];
+      #pragma unroll
+      for (int i = 0; i < kLocal; ++i) {
+        local[i] = LocalQueue{kNoExpert, 0u, false};
+        take[i] = 0u;
+        tqState[i].tasks = 0u;
+      }
+      #pragma unroll
+      for (uint i = 0; i < sL; ++i) {
+        auto* __restrict__ tqHp = tQHeads + (i * schedulerCount + threadIdx.x);
+        cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*tqHp};
+        const unsigned pending = tqh.load(cuda::memory_order_acquire) - tqState[i].tQTail;
+        if (pending) {
+          const uint tid = i * schedulerCount + threadIdx.x;
+          const uint index = DQ::next<DQType::stride, subCount>(tid, tqState[i].tQTail);
+          local[i] = LocalQueue{static_cast<unsigned>(tQ[index].localExpertIdx()), pending, false};
+        }
+      }
+
+      const uint gw = window % nWindows;
+      const uint sBIdx = threadIdx.x + (gw * dQL / bSw) * schedulerCount;
+      auto sBS = bitSet[sBIdx];
+      #pragma unroll
+      for (uint pJ = 0; pJ < dQL; ++pJ) {
+        const uint qIdx = schedulerCount * (dQL * gw + pJ) + threadIdx.x;
+        const uint bIdx = (gw * dQL + pJ) % bSw;
+        unsigned tasks = 0u;
+        unsigned expert = kNoExpert;
+        if (qIdx < gtQCL && !sBS.get(bIdx)) {
+          cuda::atomic_ref<unsigned int, cuda::thread_scope_device> gtqH{*(gtQHeads + qIdx)};
+          tasks = gtqH.load(cuda::memory_order_acquire);
+          if (tasks) {
+            const unsigned group = qIdx / ecTilesM;
+            expert = group % nLx;
+          }
+        }
+        local[sL + pJ] = LocalQueue{expert, tasks, true};
+        tqState[sL + pJ].tQTail = 0u;
+      }
+
+      if (threadIdx.x == 0) {
+        for (unsigned e = 0; e < nLx; ++e) {
+          affHist[e] = 0u;
+        }
+      }
+      __syncwarp();
+      #pragma unroll
+      for (int i = 0; i < kLocal; ++i) {
+        if (local[i].tasks && local[i].expert < nLx) {
+          atomicAdd(affHist + local[i].expert, local[i].tasks);
+        }
+      }
+      __syncwarp();
+      if (threadIdx.x == 0) {
+        unsigned hot0 = kNoExpert;
+        unsigned hot1 = kNoExpert;
+        chooseHotExperts(affHist, nLx, sticky0, sticky1, hot0, hot1);
+        const unsigned slotsNow = processorTally == 0 ? processors : processorTally;
+        narrowToLongPole(affHist, hot0, hot1, slotsNow);
+        affChoice[0] = hot0;
+        affChoice[1] = hot1;
+      }
+      __syncwarp();
+      const unsigned hot0 = affChoice[0];
+      const unsigned hot1 = affChoice[1];
+      unsigned hotLocal = 0u;
+      unsigned coldLocal = 0u;
+      #pragma unroll
+      for (int i = 0; i < kLocal; ++i) {
+        if (!local[i].tasks) {
+          continue;
+        }
+        if (isHotExpert(local[i].expert, hot0, hot1)) {
+          hotLocal += local[i].tasks;
+        } else {
+          coldLocal += local[i].tasks;
+        }
+      }
+      affLaneHot[threadIdx.x] = hotLocal;
+      affLaneCold[threadIdx.x] = coldLocal;
+      __syncwarp();
+      const unsigned slots = processorTally == 0 ? processors : processorTally;
+      if (threadIdx.x == 0) {
+        unsigned hotTotal = 0u;
+        for (unsigned e = 0; e < nLx; ++e) {
+          if (isHotExpert(e, hot0, hot1)) {
+            hotTotal += affHist[e];
+          }
+        }
+        const bool admitCold = hotTotal < slots;
+        clampToSlots(affLaneHot, schedulerCount, admitCold ? 0xffffffffu : slots, affHotBudget);
+        const unsigned coldSlots = admitCold && slots > hotTotal ? slots - hotTotal : 0u;
+        clampToSlots(affLaneCold, schedulerCount, coldSlots, affColdBudget);
+      }
+      __syncwarp();
+      assignQueues(local, static_cast<unsigned>(kLocal), hot0, hot1,
+                   affHotBudget[threadIdx.x], affColdBudget[threadIdx.x], take);
+
+      bool dirty = false;
+      #pragma unroll
+      for (uint pJ = 0; pJ < dQL; ++pJ) {
+        const uint slot = sL + pJ;
+        if (take[slot] == 0 || local[slot].tasks == 0) {
+          continue;
+        }
+        const uint qIdx = schedulerCount * (dQL * gw + pJ) + threadIdx.x;
+        const uint bIdx = (gw * dQL + pJ) % bSw;
+        sBS.set(bIdx);
+        dirty = true;
+        cuda::atomic_ref<unsigned int, cuda::thread_scope_device> gtqH{*(gtQHeads + qIdx)};
+        gtqH.store(tQHeadGroundState, cuda::memory_order_relaxed);
+        tqState[slot].tasks = local[slot].tasks;
+        tqState[slot].tQTail = 0u;
+      }
+      if (dirty) {
+        bitSet[sBIdx] = sBS;
+      }
+      #pragma unroll
+      for (uint i = 0; i < sL; ++i) {
+        tqState[i].tasks = take[i];
+      }
+      uint lTt = 0u;
+      #pragma unroll
+      for (int i = 0; i < kLocal; ++i) {
+        lTt += tqState[i].tasks;
+      }
+      schedulerLoop<processor_state_size, subCount, sL, schedCount>(
+        tqState, processors, processors_v, tilesN1, sO, dQL * gw, lTt,
+        processorTally, gRQIdx, scheduled, sQ, rQ, pDB, true);
+
+      sticky0 = hot0;
+      sticky1 = hot1;
+      window = gw + 1;
+      if (!threadIdx.x) {
+        cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tb{*taskBound};
+        tTB = tb.load(cuda::memory_order_relaxed);
+      }
+      __syncwarp();
+      tTB = __shfl_sync(0xffffffff, tTB, 0);
     }
   }
 
@@ -321,7 +564,10 @@ namespace flashmoe::scheduler
              unsigned int* __restrict__ const& taskBound, // shared
              unsigned int* __restrict__ const& rQ, // shared
              unsigned int* __restrict__ const& sQ, // global
-             TQSignal* __restrict__ const& pDB) {
+             TQSignal* __restrict__ const& pDB,
+             Task* __restrict__ const tQ = nullptr,
+             const uint nLx = 0,
+             const uint ecTilesM = 0) {
     static_assert(processor_state_size <= PROCESSOR_STATE_SIZE);
     static_assert(sizeof(TQSignal) == sizeof(uint64_t) && alignof(TQSignal) == alignof(uint64_t));
     // Assumptions are below, will assert them host-side
@@ -346,18 +592,31 @@ namespace flashmoe::scheduler
       tTB = tb.load(cuda::memory_order_relaxed);
     }
     tTB = __shfl_sync(0xffffffff, tTB, 0);
-    while (scheduled < tTB) {
+    bool ranAffinity = false;
+    if constexpr ((sL + dQL) <= 24) {
+      if (tQ != nullptr && nLx > 0 && nLx <= 256 && ecTilesM > 0) {
+        runAffinity<subscribers, processor_state_size>(
+          tqState, processors, processors_v, tilesN1, sO, gtQCL, bitSet, tQHeads, gtQHeads,
+          taskBound, rQ, sQ, pDB, tQ, nLx, ecTilesM, dT, gRQIdx, processorTally, scheduled, tTB);
+        ranAffinity = true;
+      }
+    }
+    if (!ranAffinity) while (scheduled < tTB) {
       // statically sweep tQ for tasks
       uint lTt = 0U; // local task tally
+      { CS_SCAN(cs_task_scan,0);
       #pragma unroll
       for (uint i = 0; i < sL; ++i) {
         auto* __restrict__ tqHp = tQHeads + (i * schedulerCount + threadIdx.x);
         cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*tqHp};
         const auto tasks = tqh.load(cuda::memory_order_acquire) - tqState[i].tQTail;
+        CS_CHECK(cs_task_scan,tasks);
+        CS_DISCOVER((i*schedulerCount+threadIdx.x)+tqState[i].tQTail*subscribers,tasks,subscribers);
         tqState[i].tasks = tasks;
         lTt += tasks;
       }
 
+      }
       // Abstract queues as a 3-D tensor (B, Q, T),
       // where B is the batch dimension or total queue / (Q * T);
       // Q is the number of queues a thread observes in one-pass;
@@ -366,6 +625,7 @@ namespace flashmoe::scheduler
         auto sBS = bitSet[threadIdx.x];
         // One-shot scheduling, so tails are irrelevant.
         // Special case, where i == 0
+        { CS_SCAN(cs_task_scan,0);
         #pragma unroll
         for (uint j = sL; j < tqState.size(); ++j) {
           const auto pJ = j - sL;
@@ -373,6 +633,8 @@ namespace flashmoe::scheduler
             const auto qIdx = schedulerCount * pJ + threadIdx.x;
             cuda::atomic_ref<unsigned int, cuda::thread_scope_device> gtqH{*(gtQHeads + qIdx)};
             const auto tasks = gtqH.load(cuda::memory_order_acquire);
+              CS_CHECK(cs_task_scan,tasks);
+              CS_DISCOVER(sO+qIdx*tilesN1,tasks,1);
             if (tasks) {
               // one and done
               sBS.set(pJ % bSw);
@@ -381,6 +643,7 @@ namespace flashmoe::scheduler
             tqState[j].tasks = tasks;
             lTt += tasks;
           }
+        }
         }
         bitSet[threadIdx.x] = sBS;
         // schedule observed tasks
@@ -391,6 +654,7 @@ namespace flashmoe::scheduler
           const uint sBIdx = threadIdx.x + (i * dQL / bSw) * schedulerCount;
           sBS = bitSet[sBIdx];
           // Needed to enforce register storage
+          { CS_SCAN(cs_task_scan,0);
           #pragma unroll
           for (uint j = sL; j < tqState.size(); ++j) {
             const auto pJ = j - sL;
@@ -399,6 +663,8 @@ namespace flashmoe::scheduler
               const auto qIdx = schedulerCount * (dQL * i + pJ) + threadIdx.x;
               cuda::atomic_ref<unsigned int, cuda::thread_scope_device> gtqH{*(gtQHeads + qIdx)};
               const auto tasks = gtqH.load(cuda::memory_order_acquire);
+              CS_CHECK(cs_task_scan,tasks);
+              CS_DISCOVER(sO+qIdx*tilesN1,tasks,1);
               if (tasks) {
                 sBS.set(bIdx);
                 gtqH.store(tQHeadGroundState, cuda::memory_order_relaxed);
@@ -406,6 +672,7 @@ namespace flashmoe::scheduler
               tqState[j].tasks = tasks;
               lTt += tasks;
             }
+          }
           }
           bitSet[sBIdx] = sBS;
           // schedule observed tasks
@@ -417,6 +684,7 @@ namespace flashmoe::scheduler
         const uint sBIdx = threadIdx.x + (dT * dQL / bSw) * schedulerCount;
         auto sBS = bitSet[sBIdx];
         // residue
+        { CS_SCAN(cs_task_scan,0);
         #pragma unroll
         for (uint j = sL; j < tqState.size(); ++j) {
           const auto pJ = j - sL;
@@ -425,6 +693,8 @@ namespace flashmoe::scheduler
             if (const auto isVisited = sBS.get(bIdx); !isVisited) {
               cuda::atomic_ref<unsigned int, cuda::thread_scope_device> gtqH{*(gtQHeads + qIdx)};
               const auto tasks = gtqH.load(cuda::memory_order_acquire);
+              CS_CHECK(cs_task_scan,tasks);
+              CS_DISCOVER(sO+qIdx*tilesN1,tasks,1);
               if (tasks) {
                 sBS.set(bIdx);
                 gtqH.store(tQHeadGroundState, cuda::memory_order_relaxed);
@@ -433,6 +703,7 @@ namespace flashmoe::scheduler
               lTt += tasks;
             }
           }
+        }
         }
         bitSet[sBIdx] = sBS;
       }
