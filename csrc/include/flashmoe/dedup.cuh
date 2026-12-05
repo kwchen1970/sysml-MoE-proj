@@ -11,17 +11,6 @@
 #include "infra/structures.cuh"
 
 namespace flashmoe::dedup {
-  __host__ __device__ __forceinline__
-  int sendIndex(const int e, const int myNode, const int epn) {
-    return e < myNode * epn ? e : e - epn;
-  }
-
-  // slot of source node `src` in the receive-side arrays of destination node `dst`
-  __host__ __device__ __forceinline__
-  int srcSlot(const int src, const int dst) {
-    return src < dst ? src : src - 1;
-  }
-
   // phase 1: winner[N][t] = lowest expert index (within node N) that routes token t
   // phase 2: owners claim a dense position in their expert's segment
   // phase 3: non-owners resolve a reference to the winner's row
@@ -85,16 +74,21 @@ namespace flashmoe::dedup {
   __global__ void initKernel(const Params dd) {
     const size_t nW = static_cast<size_t>(dd.nodes) * dd.S;
     const size_t nM = static_cast<size_t>(dd.nodes) * dd.metaWords;
+    const size_t nPair = dd.returnDedup ? nW : 0;
     const size_t stride = static_cast<size_t>(gridDim.x) * blockDim.x;
-    for (size_t i = blockIdx.x * static_cast<size_t>(blockDim.x) + threadIdx.x; i < nW + nM + dd.nodes; i += stride) {
+    for (size_t i = blockIdx.x * static_cast<size_t>(blockDim.x) + threadIdx.x;
+         i < nW + nM + dd.nodes + nPair; i += stride) {
       if (i < nW) {
         dd.winner[i] = 0xFFFFFFFFU;
       }
       else if (i < nW + nM) {
         dd.metaSend[i - nW] = 0U;
       }
-      else {
+      else if (i < nW + nM + dd.nodes) {
         dd.putSeq[i - nW - nM] = 0U;
+      }
+      else {
+        dd.retPair[i - nW - nM - dd.nodes] = 0U;
       }
     }
   }

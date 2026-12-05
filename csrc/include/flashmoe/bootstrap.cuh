@@ -374,7 +374,8 @@ namespace flashmoe {
           const int epn = nodeSize * nLx;
           const int E = static_cast<int>(args.numExperts);
           const uint G = std::getenv("BT_DEDUP_G") ? std::atoi(std::getenv("BT_DEDUP_G")) : 4;
-          const uint metaWords = epn * (2 + roundEC);
+          const bool wantRet = std::getenv("BT_RETURN_DEDUP") && std::atoi(std::getenv("BT_RETURN_DEDUP")) != 0;
+          const uint metaWords = dedup::fullMetaWords(static_cast<uint16_t>(epn), static_cast<uint32_t>(roundEC), wantRet);
           ddp.nodeSize = nodeSize;
           ddp.nodes = nodes;
           ddp.myNode = myNode;
@@ -404,6 +405,24 @@ namespace flashmoe {
           CHECK_CUDA(cudaMallocAsync(&ddp.fwdCnt, sizeof(uint32_t) * (nodes - 1) * epn, stream));
           CHECK_CUDA(cudaMemsetAsync(ddp.fwdCnt, 0, sizeof(uint32_t) * (nodes - 1) * epn, stream));
           CHECK_CUDA(cudaMemcpyAsync(ddp.mirrorPe, mirrors.data(), sizeof(int) * nodes, cudaMemcpyHostToDevice, stream));
+          if (wantRet) {
+            ddp.returnDedup = 1;
+            CHECK_CUDA(cudaMallocAsync(&ddp.retPair, sizeof(uint32_t) * nodes * args.sequenceLength, stream));
+            CHECK_CUDA(cudaMallocAsync(&ddp.retMCnt, sizeof(uint32_t) * world * nLx, stream));
+            CHECK_CUDA(cudaMemsetAsync(ddp.retMCnt, 0, sizeof(uint32_t) * world * nLx, stream));
+            CHECK_CUDA(cudaMallocAsync(&ddp.peOfEp, sizeof(int) * world, stream));
+            CHECK_CUDA(cudaMemcpyAsync(ddp.peOfEp, epRankToGlobalRank, sizeof(int) * world, cudaMemcpyHostToDevice, stream));
+            ddp.retDone = static_cast<uint32_t *>(nvshmem_calloc(static_cast<size_t>(nodes - 1) * nodeSize, sizeof(uint32_t)));
+            ddp.retGather = static_cast<cuda::std::byte *>(nvshmem_malloc(static_cast<size_t>(nodes - 1) * epn * roundEC * rowBytes));
+            ddp.retCompact = static_cast<cuda::std::byte *>(nvshmem_malloc(static_cast<size_t>(nodes - 1) * args.sequenceLength * rowBytes));
+            ddp.retRecv = static_cast<cuda::std::byte *>(nvshmem_malloc(static_cast<size_t>(nodes - 1) * args.sequenceLength * rowBytes));
+            ddp.retHdrSend = static_cast<uint32_t *>(nvshmem_malloc(sizeof(uint32_t) * (nodes - 1) * (2 + args.sequenceLength)));
+            ddp.retHdrRecv = static_cast<uint32_t *>(nvshmem_malloc(sizeof(uint32_t) * (nodes - 1) * (2 + args.sequenceLength)));
+            ddp.retSig = static_cast<uint64_t *>(nvshmem_calloc(static_cast<size_t>(nodes - 1), sizeof(uint64_t)));
+            if (!ddp.retDone || !ddp.retGather || !ddp.retCompact || !ddp.retRecv || !ddp.retHdrSend || !ddp.retHdrRecv || !ddp.retSig) {
+              throw std::runtime_error("failed to allocate return-dedup buffers via NVSHMEM");
+            }
+          }
           CHECK_CUDA(cudaStreamSynchronize(stream));
           ddp.enabled = 1;
           dedupForwarders = G * (nodes - 1);
@@ -557,12 +576,26 @@ namespace flashmoe {
       CHECK_CUDA(cudaFreeAsync(ctx.dd.mirrorPe, stream));
       CHECK_CUDA(cudaFreeAsync(ctx.dd.fwdCnt, stream));
       CHECK_CUDA(cudaFreeAsync(ctx.dd.putSeq, stream));
+      if (ctx.dd.returnDedup) {
+        CHECK_CUDA(cudaFreeAsync(ctx.dd.retPair, stream));
+        CHECK_CUDA(cudaFreeAsync(ctx.dd.retMCnt, stream));
+        CHECK_CUDA(cudaFreeAsync(ctx.dd.peOfEp, stream));
+      }
       CHECK_CUDA(cudaStreamSynchronize(stream));
       nvshmem_free(ctx.dd.send);
       nvshmem_free(ctx.dd.recv);
       nvshmem_free(ctx.dd.metaSend);
       nvshmem_free(ctx.dd.metaRecv);
       nvshmem_free(ctx.dd.sig);
+      if (ctx.dd.returnDedup) {
+        nvshmem_free(ctx.dd.retDone);
+        nvshmem_free(ctx.dd.retGather);
+        nvshmem_free(ctx.dd.retCompact);
+        nvshmem_free(ctx.dd.retRecv);
+        nvshmem_free(ctx.dd.retHdrSend);
+        nvshmem_free(ctx.dd.retHdrRecv);
+        nvshmem_free(ctx.dd.retSig);
+      }
     }
     CHECK_CUDA(cudaPeekAtLastError());
   }

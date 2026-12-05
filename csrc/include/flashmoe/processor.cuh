@@ -13,9 +13,11 @@
 #include "combine.cuh" //  combine function
 #include "infra/bitset.cuh"
 #include "infra/constants.cuh"
+#include "infra/dedup_params.cuh"
 #include "infra/packed.cuh"
 #include "infra/signal.cuh"
 #include "infra/task.cuh"
+#include "return_dedup.cuh"
 #include "tile.cuh" // cublasdx and tileGEMM
 #include "infra/tq.cuh"
 #include "infra/project_trace.cuh"
@@ -270,7 +272,11 @@ namespace flashmoe::processor
              const uint& ecTilesM,
              const uint& world, // ARCH6 fuse is 1-GPU-only; multi-GPU needs paper combine path
              const uint8_t& stateNumber,
-             const Heap& symHeap, const ProcessorArgs& pA) {
+             const Heap& symHeap, const ProcessorArgs& pA,
+             const dedup::Params& dd = {},
+             const int epRank = 0,
+             const int nLx = 0,
+             const int bMRet = 128) {
     static_assert(sizeof(Task) % sizeof(uint4) == 0 && alignof(Task) % alignof(uint4) == 0);
     static_assert(cuda::std::is_trivially_copyable_v<Task>);
     __shared__ Task currentTask;
@@ -414,6 +420,10 @@ namespace flashmoe::processor
           }
           else {
             fGET<TileGEMM1, cublasdx::identity>(workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
+            __shared__ int sPubRouted;
+            if (!threadIdx.x) {
+              sPubRouted = -1;
+            }
             __syncthreads();
             if (!threadIdx.x) {
               if (topo == Topology::MIXED && task.isPeerRemote()) {
@@ -428,11 +438,28 @@ namespace flashmoe::processor
                   const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
                   producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, 0) = producerBit;
                   tileSync.store(0, cuda::memory_order_relaxed);
-                  const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
-                  nvshmem_putmem_signal_nbi(task.rcData + symOffset,
-                                            task.cData[1] + symOffset,
-                                            static_cast<size_t>(task.tileSize() * H) * sizeof(Element),
-                                            task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  if (dd.returnDedup) {
+                    const int homePeer = static_cast<int>(task.pe());
+                    const int lex = static_cast<int>(task.localExpertIdx());
+                    const int homeNode = homePeer / dd.nodeSize;
+                    const int rn = dedup::srcSlot(homeNode, dd.myNode);
+                    const int eNode = (epRank % dd.nodeSize) * nLx + lex;
+                    const uint32_t* meta = dd.metaRecv + static_cast<size_t>(rn) * dd.metaWords;
+                    const int routed = static_cast<int>(meta[eNode]);
+                    const uint32_t nM = routed > 0 ? static_cast<uint32_t>((routed + bMRet - 1) / bMRet) : 0U;
+                    uint32_t* mCnt = dd.retMCnt + static_cast<size_t>(homePeer) * nLx + lex;
+                    const uint32_t prev = atomicAdd(mCnt, 1U);
+                    if (nM && prev + 1 == nM) {
+                      sPubRouted = routed;
+                      atomicExch(mCnt, 0U);
+                    }
+                  } else {
+                    const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
+                    nvshmem_putmem_signal_nbi(task.rcData + symOffset,
+                                              task.cData[1] + symOffset,
+                                              static_cast<size_t>(task.tileSize() * H) * sizeof(Element),
+                                              task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  }
                 }
               }
               else {
@@ -448,6 +475,10 @@ namespace flashmoe::processor
               }
             }
             __syncthreads();
+            if (dd.returnDedup && sPubRouted >= 0) {
+              dedup::publishReturnSlab<threads>(dd, symHeap, static_cast<int>(task.pe()),
+                static_cast<int>(task.localExpertIdx()), epRank, nLx, H, static_cast<int>(roundEC), sPubRouted);
+            }
           }
         }
         break;

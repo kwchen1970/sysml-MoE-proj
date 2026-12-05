@@ -5,10 +5,12 @@
 #ifndef FLASHMOE_MOE_CUH
 #define FLASHMOE_MOE_CUH
 
+#include <cuda_bf16.h>
 #include "infra/activation.cuh"
 
 #include "context.cuh"
 #include "dedup.cuh"
+#include "return_dedup.cuh"
 #include "dispatch.cuh"
 #include "gate.cuh"
 #include "processor.cuh"
@@ -219,6 +221,12 @@ namespace flashmoe::moe
     if (topo == Topology::MIXED && blockIdx.x >= processors) {
       dedup::forwardRole<threads, bM>(ctx.dd, symHeap, ctx.pel, ctx.epRank, ctx.nLx, kArgs.H,
         roundEC, processors, stateNumber);
+      if (ctx.dd.returnDedup) {
+        dedup::returnAggRole<threads>(ctx.dd, ctx.epRank, ctx.nLx, kArgs.H, roundEC, processors,
+          ctx.world, stateNumber);
+        dedup::applyReturnRole<threads>(ctx.dd, reinterpret_cast<__nv_bfloat16*>(kArgs.moeOut),
+          reinterpret_cast<__nv_bfloat16*>(ctx.scratchOut), kArgs.H, processors, stateNumber);
+      }
       if (!threadIdx.x) {
         ctx.stateNumbers[blockIdx.x] = sbs::next(stateNumber);
       }
@@ -266,7 +274,7 @@ namespace flashmoe::moe
       expertDown, biasDown, ctx.tokenIndices, moeOut,
       reinterpret_cast<DataType*>(ctx.scratchOut), producerBM,
       ctx.consumerCombineBitMap, static_cast<uint>(kArgs.E), static_cast<uint>(ecTilesM),
-      static_cast<uint>(ctx.world), stateNumber, symHeap, pA);
+      static_cast<uint>(ctx.world), stateNumber, symHeap, pA, ctx.dd, ctx.epRank, ctx.nLx, bM);
     __syncthreads();
     if (!threadIdx.x) {
       // for the next epoch
@@ -312,6 +320,10 @@ namespace flashmoe::moe
         const auto bM = cute::get<0>(typename Config::G0TS{});
         const int roundEC = cute::ceil_div(ctx.EC, static_cast<uint>(bM)) * bM;
         dedup::buildMaps(ctx.tokenIndices, kArgs.expertCounts, ctx.dd, ctx.E, ctx.EC, roundEC, stream);
+        dedup::buildReturnMaps(ctx.tokenIndices, kArgs.expertCounts, ctx.dd, ctx.E, ctx.EC, roundEC, stream);
+        if (ctx.dd.returnDedup && ctx.dd.retMCnt) {
+          cudaMemsetAsync(ctx.dd.retMCnt, 0, sizeof(uint32_t) * ctx.world * ctx.nLx, stream);
+        }
       }
     }
     forward<Config, a, topo><<<ctx.blocks, Config::Threads::value, ctx.smemSize, stream>>>(kArgs, ctx);
