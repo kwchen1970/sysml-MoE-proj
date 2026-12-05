@@ -94,8 +94,10 @@ namespace flashmoe::moe
     // enough headroom in the processor workspace (GEMM1 smem already covers bM floats).
     const auto wireScaleBytes = flashmoe::wire::enabled()
       ? flashmoe::wire::scaleScratchBytes(static_cast<unsigned>(EC)) : 0u;
-    // PEL table + expertCounts + per-peer tile totals + optional wire scale scratch
-    const auto dispatchSz = E * (sizeof(PEL) + sizeof(int)) + world * sizeof(int) + wireScaleBytes;
+    // Match dispatch.cuh: PEL table is rTCL-aligned (bank-width), then seC[E]+sPTT[world],
+    // then optional per-row scale scratch. Under-sizing here lets scales overrun smem.
+    const auto pelBytes = cutlass::round_up(E * sizeof(PEL), SMEM_BANKS_TOTAL_BYTE_WIDTH);
+    const auto dispatchSz = pelBytes + sizeof(int) * (E + world) + wireScaleBytes;
     const auto OSSz = os::getSharedSize<threads, bM>(world, numLocalExperts, E, EC, tilesN1);
     const auto taskSz = sizeof(Task) * tilesN1;
     constexpr auto combineSz = cutlass::round_up(sizeof(Element) * bM * bN1, MAX_ALIGNMENT);
