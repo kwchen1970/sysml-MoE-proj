@@ -56,23 +56,14 @@ namespace flashmoe::dedup {
     packReturnMetaKernel<<<grid, tb, 0, stream>>>(tps, counts, slotRanks, dd, EC, roundEC);
   }
 
-  // metaRecv for homePeer lives on the same-lr mirror PE (dispatch put target).
-  __device__ __forceinline__
-  const uint32_t* metaForHomePeer(const Params& dd, const int homePeer, const int rn,
-                                  const int epRank) {
-    const uint32_t* local = dd.metaRecv + static_cast<size_t>(rn) * dd.metaWords;
-    const int homeLr = homePeer % dd.nodeSize;
-    if (homeLr == (epRank % dd.nodeSize)) return local;
-    const int mirrorEp = static_cast<int>(dd.myNode) * dd.nodeSize + homeLr;
-    return static_cast<const uint32_t*>(nvshmem_ptr(const_cast<uint32_t*>(local), dd.peOfEp[mirrorEp]));
-  }
-
   // Last GEMM1 M-tile for a remote home peer: copy staging → mirror gather, bump done.
+  // `routed` is the padded M (task.M) and is clamped to roundEC — never remote-read metaRecv.
   template <int threads>
   __device__ __forceinline__
   void publishReturnSlab(const Params& dd, const Heap& symHeap, const int homePeer,
                          const int localExpertIdx, const int epRank, const int nLx,
-                         const int H, const int roundEC, const int routed) {
+                         const int H, const int roundEC, const int routedIn) {
+    const int routed = routedIn < roundEC ? routedIn : roundEC;
     if (!dd.returnDedup || routed <= 0 || !dd.retGather) return;
     const int homeNode = homePeer / dd.nodeSize;
     if (homeNode == static_cast<int>(dd.myNode)) return;
@@ -175,13 +166,16 @@ namespace flashmoe::dedup {
     if (!threadIdx.x) sNUnique = 0;
     __syncthreads();
 
-    for (int eNode = 0; eNode < dd.epn; ++eNode) {
-      const int cnt = static_cast<int>(meta[eNode]);
-      for (int j = 0; j < cnt; ++j) {
+    bool stop = false;
+    for (int eNode = 0; eNode < dd.epn && !stop; ++eNode) {
+      const int cntRaw = static_cast<int>(meta[eNode]);
+      const int cnt = cntRaw < roundEC ? cntRaw : roundEC;
+      for (int j = 0; j < cnt && !stop; ++j) {
         const uint32_t tok = tokMeta[static_cast<size_t>(eNode) * roundEC + j];
         bool skip = false;
         for (int e2 = 0; e2 < eNode && !skip; ++e2) {
-          const int c2 = static_cast<int>(meta[e2]);
+          const int c2raw = static_cast<int>(meta[e2]);
+          const int c2 = c2raw < roundEC ? c2raw : roundEC;
           for (int j2 = 0; j2 < c2; ++j2)
             if (tokMeta[static_cast<size_t>(e2) * roundEC + j2] == tok) { skip = true; break; }
         }
@@ -195,7 +189,8 @@ namespace flashmoe::dedup {
           if (sFlags & RET_FULL) {
             for (int e2 = 0; e2 < dd.epn; ++e2) {
               if (e2 == eNode) continue;
-              const int c2 = static_cast<int>(meta[e2]);
+              const int c2raw = static_cast<int>(meta[e2]);
+              const int c2 = c2raw < roundEC ? c2raw : roundEC;
               for (int j2 = 0; j2 < c2; ++j2) {
                 if (tokMeta[static_cast<size_t>(e2) * roundEC + j2] == tok) {
                   sE1 = e2; sJ1 = j2;
@@ -208,6 +203,7 @@ namespace flashmoe::dedup {
           }
         }
         __syncthreads();
+        if (sNUnique >= dd.S) { stop = true; break; }
 
         const auto* row0 = reinterpret_cast<const uint4*>(
           dd.retGather + (static_cast<size_t>(rn) * dd.epn + sE0) * roundEC * rowBytes +
@@ -282,13 +278,15 @@ namespace flashmoe::dedup {
       __threadfence();
     }
     __syncthreads();
-    const uint32_t nUnique = dd.retHdrRecv[static_cast<size_t>(rn) * (2 + dd.S)];
+    uint32_t nUnique = dd.retHdrRecv[static_cast<size_t>(rn) * (2 + dd.S)];
+    if (nUnique > dd.S) nUnique = dd.S;
     const uint32_t* hdr = dd.retHdrRecv + static_cast<size_t>(rn) * (2 + dd.S) + 2;
     const auto* rows = reinterpret_cast<const uint4*>(
       dd.retRecv + static_cast<size_t>(rn) * dd.S * static_cast<size_t>(H) * 2);
     for (uint32_t i = 0; i < nUnique; ++i) {
       const uint32_t h = hdr[i];
       const uint32_t tok = (h >> 8) & 0x00FFFFFFU;
+      if (tok >= dd.S) continue;
       const uint8_t slot = static_cast<uint8_t>(h & 0xFFU);
       const bool full = (h & RET_FULL) != 0;
       __nv_bfloat16* base = (full || slot == 0) ? moeOut : (scratchOut ? scratchOut : moeOut);

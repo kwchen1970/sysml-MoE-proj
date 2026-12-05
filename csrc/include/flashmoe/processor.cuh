@@ -439,20 +439,18 @@ namespace flashmoe::processor
                   producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, 0) = producerBit;
                   tileSync.store(0, cuda::memory_order_relaxed);
                   if (dd.returnDedup) {
+                    // task.pe() is the home EP rank (tests: pe==epRank). Do NOT remote-read
+                    // metaRecv here — that pointer lives on the same-lr mirror and a cross-GPU
+                    // nvshmem_ptr deref raced into cudaErrorIllegalAddress on g8/g16.
+                    // task.M() is ceil_div(routed,bM)*bM <= roundEC; safe publish bound.
                     const int homePeer = static_cast<int>(task.pe());
                     const int lex = static_cast<int>(task.localExpertIdx());
-                    const int homeNode = homePeer / dd.nodeSize;
-                    const int rn = dedup::srcSlot(homeNode, dd.myNode);
-                    const int eNode = (epRank % dd.nodeSize) * nLx + lex;
-                    // metaRecv for this homePeer lives on the same-lr mirror, not necessarily here.
-                    const uint32_t* meta = dedup::metaForHomePeer(dd, homePeer, rn, epRank);
-                    // nM from scheduled GEMM tiles (task.M is roundEC-padded routed).
                     const uint32_t nM = task.M() / static_cast<uint32_t>(bMRet);
-                    const int routed = meta ? static_cast<int>(meta[eNode]) : static_cast<int>(task.M());
+                    const int routed = static_cast<int>(task.M());
                     uint32_t* mCnt = dd.retMCnt + static_cast<size_t>(homePeer) * nLx + lex;
                     const uint32_t prev = atomicAdd(mCnt, 1U);
                     if (nM && prev + 1 == nM) {
-                      sPubRouted = routed > 0 ? routed : static_cast<int>(task.M());
+                      sPubRouted = routed;
                       atomicExch(mCnt, 0U);
                     }
                   } else {
