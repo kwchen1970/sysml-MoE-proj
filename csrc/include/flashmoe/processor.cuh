@@ -444,13 +444,15 @@ namespace flashmoe::processor
                     const int homeNode = homePeer / dd.nodeSize;
                     const int rn = dedup::srcSlot(homeNode, dd.myNode);
                     const int eNode = (epRank % dd.nodeSize) * nLx + lex;
-                    const uint32_t* meta = dd.metaRecv + static_cast<size_t>(rn) * dd.metaWords;
-                    const int routed = static_cast<int>(meta[eNode]);
-                    const uint32_t nM = routed > 0 ? static_cast<uint32_t>((routed + bMRet - 1) / bMRet) : 0U;
+                    // metaRecv for this homePeer lives on the same-lr mirror, not necessarily here.
+                    const uint32_t* meta = dedup::metaForHomePeer(dd, homePeer, rn, epRank);
+                    // nM from scheduled GEMM tiles (task.M is roundEC-padded routed).
+                    const uint32_t nM = task.M() / static_cast<uint32_t>(bMRet);
+                    const int routed = meta ? static_cast<int>(meta[eNode]) : static_cast<int>(task.M());
                     uint32_t* mCnt = dd.retMCnt + static_cast<size_t>(homePeer) * nLx + lex;
                     const uint32_t prev = atomicAdd(mCnt, 1U);
                     if (nM && prev + 1 == nM) {
-                      sPubRouted = routed;
+                      sPubRouted = routed > 0 ? routed : static_cast<int>(task.M());
                       atomicExch(mCnt, 0U);
                     }
                   } else {

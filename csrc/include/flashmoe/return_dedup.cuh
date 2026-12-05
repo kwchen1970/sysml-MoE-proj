@@ -56,6 +56,17 @@ namespace flashmoe::dedup {
     packReturnMetaKernel<<<grid, tb, 0, stream>>>(tps, counts, slotRanks, dd, EC, roundEC);
   }
 
+  // metaRecv for homePeer lives on the same-lr mirror PE (dispatch put target).
+  __device__ __forceinline__
+  const uint32_t* metaForHomePeer(const Params& dd, const int homePeer, const int rn,
+                                  const int epRank) {
+    const uint32_t* local = dd.metaRecv + static_cast<size_t>(rn) * dd.metaWords;
+    const int homeLr = homePeer % dd.nodeSize;
+    if (homeLr == (epRank % dd.nodeSize)) return local;
+    const int mirrorEp = static_cast<int>(dd.myNode) * dd.nodeSize + homeLr;
+    return static_cast<const uint32_t*>(nvshmem_ptr(const_cast<uint32_t*>(local), dd.peOfEp[mirrorEp]));
+  }
+
   // Last GEMM1 M-tile for a remote home peer: copy staging → mirror gather, bump done.
   template <int threads>
   __device__ __forceinline__
@@ -90,6 +101,7 @@ namespace flashmoe::dedup {
     }
     __syncthreads();
     if (!threadIdx.x) {
+      __threadfence_system();
       uint32_t* remoteDone = static_cast<uint32_t*>(nvshmem_ptr(dd.retDone, mirrorGlobalPe));
       if (remoteDone) {
         cuda::atomic_ref<uint32_t, cuda::thread_scope_system> dref{
@@ -116,12 +128,18 @@ namespace flashmoe::dedup {
     if (homePeer >= world) return;
 
     const uint32_t* meta = dd.metaRecv + static_cast<size_t>(rn) * dd.metaWords;
-    uint32_t expect = 0;
-    for (int e = 0; e < dd.epn; ++e) if (meta[e] > 0) ++expect;
+    __shared__ uint32_t sExpect;
+    if (!threadIdx.x) {
+      uint32_t expect = 0;
+      for (int e = 0; e < dd.epn; ++e) if (meta[e] > 0) ++expect;
+      sExpect = expect;
+    }
+    __syncthreads();
+    const uint32_t expect = sExpect;
 
     uint32_t* donePtr = dd.retDone + static_cast<size_t>(rn) * dd.nodeSize + myLr;
-    if (!threadIdx.x) {
-      if (expect == 0) {
+    if (expect == 0) {
+      if (!threadIdx.x) {
         const int recvSl = srcSlot(dd.myNode, srcNode);
         dd.retHdrSend[static_cast<size_t>(rn) * (2 + dd.S)] = 0;
         dd.retHdrSend[static_cast<size_t>(rn) * (2 + dd.S) + 1] = stateNumber;
@@ -131,14 +149,16 @@ namespace flashmoe::dedup {
           dd.retSig + recvSl,
           cuda::std::bit_cast<uint64_t>(SignalPayload<PacketStage::initial>{0U, 0U, stateNumber}),
           NVSHMEM_SIGNAL_SET, dd.peOfEp[homePeer]);
-        return;
       }
-      while (cuda::atomic_ref<uint32_t, cuda::thread_scope_device>{*donePtr}
+      __syncthreads();
+      return;
+    }
+    if (!threadIdx.x) {
+      while (cuda::atomic_ref<uint32_t, cuda::thread_scope_system>{*donePtr}
                .load(cuda::memory_order_acquire) < expect) {}
-      __threadfence();
+      __threadfence_system();
     }
     __syncthreads();
-    if (expect == 0) return;
 
     const uint32_t base = baseMetaWords(dd.epn, static_cast<uint32_t>(roundEC));
     const uint32_t* tokMeta = meta + base;
@@ -237,7 +257,7 @@ namespace flashmoe::dedup {
         sizeof(uint32_t) * (2 + sNUnique), dd.retSig + recvSl,
         cuda::std::bit_cast<uint64_t>(SignalPayload<PacketStage::initial>{sNUnique, 0U, stateNumber}),
         NVSHMEM_SIGNAL_SET, dd.peOfEp[homePeer]);
-      cuda::atomic_ref<uint32_t, cuda::thread_scope_device>{*donePtr}.store(0, cuda::memory_order_relaxed);
+      cuda::atomic_ref<uint32_t, cuda::thread_scope_system>{*donePtr}.store(0, cuda::memory_order_relaxed);
     }
     __syncthreads();
   }
