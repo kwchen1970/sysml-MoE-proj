@@ -14,12 +14,19 @@
 #define FLASHMOE_SCHED_PROFILE 0
 #endif
 
+#ifndef FLASHMOE_AFFINITY_TRIAL
+#define FLASHMOE_AFFINITY_TRIAL 0
+#endif
+#if FLASHMOE_SCHED_EMPTY_VOTE || FLASHMOE_SCHED_GUARDED_POLL
+#error "Old vote/poll switches do not target the affinity scheduler"
+#endif
 namespace flashmoe::scheduler {
 struct Counters {
 #if FLASHMOE_SCHED_PROFILE
-  // First five are warp-uniform (export lane 0). Last three are lane-local (sum).
+  // Export lane 0 for warp events and clocks. Sum lane-local memory operations.
   unsigned long long sweeps, passes, taskScans, refills, assigned;
-  unsigned long long probes, exchanges, claims;
+  unsigned long long probes, exchanges, claims, headLoads;
+  unsigned long long cycles, refillCycles, histCycles, selectCycles, emptyCalls, emptyWindows;
 #endif
 };
 #if FLASHMOE_SCHED_PROFILE

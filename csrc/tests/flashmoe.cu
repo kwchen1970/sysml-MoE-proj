@@ -675,9 +675,9 @@ void kickstart(const Options& opts) {
     m_time_ms = m_ms / static_cast<float>(opts.runs);
   }
   if (rd.paired()) {
-    std::printf("SCHED_CONFIG,%d,%d,%d,%d,%d,%d\n", epRank, FLASHMOE_SCHED_SKIP_TAIL,
+    std::printf("SCHED_CONFIG,%d,%d,%d,%d,%d,%d,%d\n", epRank, FLASHMOE_SCHED_SKIP_TAIL,
                 FLASHMOE_SCHED_EMPTY_VOTE, FLASHMOE_SCHED_GUARDED_POLL,
-                FLASHMOE_SCHED_PROFILE, FLASHMOE_PROJECT_TRACE);
+                FLASHMOE_SCHED_PROFILE, FLASHMOE_PROJECT_TRACE, FLASHMOE_AFFINITY_TRIAL);
     const auto lastErrors = mismatches(); // output of the final timed launch, outside the events
     std::printf("SCHED_CHECK,%d,%ld,%ld,%lld\n", epRank, firstErrors, lastErrors,
                 static_cast<long long>(tC.TotalSize()));

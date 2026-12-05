@@ -52,7 +52,8 @@ def read_study(path):
                                                       int(r["elements"]) for r in ranks)
             if meta["mode"] == "profile":
                 for c in paired.COUNTERS:
-                    item[side+"_"+c] = float(np.mean([int(r[c]) for r in ranks]))
+                    if c in ranks[0]:  # Older counter studies recorded fewer stages.
+                        item[side+"_"+c] = float(np.mean([int(r[c]) for r in ranks]))
         groups[ng, p["case"], v].append(item)
     return meta, groups
 
@@ -141,6 +142,8 @@ def write_csv(path, rows):
 def profile_metrics(items):
     out = {}
     for c in paired.COUNTERS:
+        if "a_"+c not in items[0]:
+            continue
         for side, field in (("a","baseline"),("b","candidate")):
             out[f"{field}_{c}"] = float(np.mean([x[f"{side}_{c}"] for x in items]))
         out[c+"_delta"] = out["candidate_"+c] - out["baseline_"+c]
@@ -156,7 +159,7 @@ def plot(out, rows):
     fig, (ax, effect) = plt.subplots(1, 2, sharey=True,
         figsize=(11, max(3.5, 1.8 + .46*len(rows))), layout="constrained")
     for arm, offset, color in (("baseline",-.15,"#36495e"),("candidate",.15,"#008478")):
-        ax.barh(pos+offset, [r[arm+"_mean_ms"] for r in rows], .26, label=arm, color=color)
+        ax.barh(pos+offset, [r[arm+"_mean_ms"] for r in rows], .26, label=(rows[0].get("control","baseline") if arm=="baseline" else arm), color=color)
     for y,r in enumerate(rows):
         effect.hlines(y, r["reduction_pct_low"], r["reduction_pct_high"], color="#286c81")
         effect.plot(r["reduction_pct"], y, "o", color="#286c81")
@@ -186,7 +189,7 @@ def main():
     profiles = groups if mode=="profile" else {}
     if a.profile:
         pm, profiles = read_study(a.profile)
-        if pm["mode"] != "profile" or pm["sources"] != meta["sources"]:
+        if pm["mode"] != "profile" or pm["sources"] != meta["sources"] or pm.get("control","baseline") != meta.get("control","baseline"):
             raise ValueError("Profile must be a counter build of the same source")
     a.output.mkdir(parents=True, exist_ok=False)
     summaries, raw = [], []
@@ -198,6 +201,7 @@ def main():
                 s[name] = None
         if key in profiles:
             s.update(profile_metrics(profiles[key]))
+        s["control"] = meta.get("control","baseline")
         summaries.append(s)
         raw.extend(dict(ngpu=key[0], case=key[1], variant=key[2], **x) for x in items)
     write_csv(a.output/"summary.csv", summaries)

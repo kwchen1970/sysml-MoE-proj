@@ -3,7 +3,7 @@
 #SBATCH -C gpu&hbm40g
 #SBATCH -q regular
 #SBATCH -N 1
-#SBATCH --gpus-per-node=4
+#SBATCH --gpus-per-node=1
 #SBATCH --cpus-per-task=16
 #SBATCH -t 02:00:00
 #SBATCH -o scheduler-%j.log
@@ -19,28 +19,29 @@ case "$stage" in
     flavor=${1:?Use release or profile}
     shift
     case "$flavor" in release) instrument=OFF ;; profile) instrument=ON ;; *) exit 2 ;; esac
-    if (( $# == 0 )); then set -- baseline tail vote poll; fi
+    if (( $# == 0 )); then set -- baseline residual dispatch tail hotpair scanexit; fi
     cache_args=()
     if [[ -n "${CPM_SOURCE_CACHE:-}" ]]; then cache_args=(-DCPM_SOURCE_CACHE:PATH="$CPM_SOURCE_CACHE"); fi
     for variant in "$@"; do
-      case "$variant" in baseline|tail|vote|poll|tail+vote|tail+poll|vote+poll|tail+vote+poll) ;; *) exit 2 ;; esac
-      tail=OFF; vote=OFF; poll=OFF
-      case "$variant" in *tail*) tail=ON ;; esac
-      case "$variant" in *vote*) vote=ON ;; esac
-      case "$variant" in *poll*) poll=ON ;; esac
+      tail=OFF; trial=0
+      case "$variant" in
+        baseline) ;; tail) tail=ON ;; residual) trial=1 ;; dispatch) trial=2 ;;
+        hotpair) trial=3 ;; tail-hotpair) trial=3; tail=ON ;; scanexit) trial=4 ;; early) trial=5 ;;
+        *) echo "Unknown variant: $variant" >&2; exit 2 ;;
+      esac
       build="$BUILD_ROOT/$flavor/$variant"
       mkdir -p "$build"
-      step=(srun -N1 -n1 -c "${SLURM_CPUS_PER_TASK:-16}" --gpus-per-node=4 --gpu-bind=none)
+      step=(srun -N1 -n1 -c "${SLURM_CPUS_PER_TASK:-16}" --gpus-per-task=1 --gpu-bind=closest)
       "${step[@]}" cmake -S csrc -B "$build" "${cache_args[@]}" -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFLASHMOE_PROJECT_TRACE=OFF -DFLASHMOE_TEST_BM=128 \
-        -DFLASHMOE_SCHED_SKIP_TAIL="$tail" -DFLASHMOE_SCHED_EMPTY_VOTE="$vote" \
-        -DFLASHMOE_SCHED_GUARDED_POLL="$poll" -DFLASHMOE_SCHED_PROFILE="$instrument"
+        -DFLASHMOE_AFFINITY_TRIAL="$trial" -DFLASHMOE_SCHED_SKIP_TAIL="$tail" -DFLASHMOE_SCHED_EMPTY_VOTE=OFF \
+        -DFLASHMOE_SCHED_GUARDED_POLL=OFF -DFLASHMOE_SCHED_PROFILE="$instrument"
       "${step[@]}" cmake --build "$build" --target testScheduler testFlashMoE \
         --parallel "${BUILD_JOBS:-2}" 2>&1 | tee "$build/build-${SLURM_JOB_ID}.log"
     done
     ;;
   test)
-    if (( $# == 0 )); then set -- baseline tail vote poll; fi
+    if (( $# == 0 )); then set -- baseline residual dispatch tail hotpair scanexit; fi
     for variant in "$@"; do
       binary="$BUILD_ROOT/release/$variant/testScheduler"
       # One resident OS CTA plus independent consumers. Cover 1, 7, 31, 32,

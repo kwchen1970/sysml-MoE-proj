@@ -22,10 +22,14 @@ from run import FIELDS, parse_output
 CASES = {
     "e16": (4096, 2048, 1408, 16, 6), "e64": (4096, 2048, 1408, 64, 6),
     "e128": (4096, 2048, 1408, 128, 6), "small": (1024, 2048, 512, 16, 2),
+    "s512": (512,2048,512,16,2), "s2048": (2048,2048,512,16,2),
+    "long512": (4096,2048,512,16,2), "long1024": (4096,2048,1024,16,2),
+    **{f"top2e{e}": (4096,2048,2048,e,2) for e in (32,64,128)},
     "top2": (4096, 2048, 2048, 16, 2),
 }
-VARIANTS = ("tail", "vote", "poll", "tail+vote", "tail+poll", "vote+poll", "tail+vote+poll")
-COUNTERS = "sweeps passes task_scans refills assigned probes exchanges claims".split()
+TRIAL = {"baseline":0, "tail":0, "residual":1, "dispatch":2, "hotpair":3, "tail-hotpair":3, "scanexit":4, "early":5}
+VARIANTS = tuple(v for v in TRIAL if v != "baseline")
+COUNTERS = "sweeps passes task_scans refills assigned probes exchanges claims head_loads cycles refill_cycles hist_cycles select_cycles empty_calls empty_windows".split()
 PROTOCOL = {  # pairs, graph replays, nodes per graph (or eager iterations)
     "check": (1, 0, 4), "screen": (4, 2, 32), "confirm": (32, 8, 128), "profile": (2, 1, 8)
 }
@@ -101,10 +105,10 @@ def route_info(directory, cfg, ng, seed):
     return hashes, expected
 
 
-def read_arm(stdout, stderr, pair, variant, position, mode, graph, runs, directory):
+def read_arm(stdout, stderr, pair, variant, position, mode, graph, runs, directory, control="baseline"):
     cfg, ng = CASES[pair["case"]], pair["ngpu"]
     rows = parse_output(stdout, ng, cfg)
-    settings = tagged(stdout, "SCHED_CONFIG", ng, 5)
+    settings = tagged(stdout, "SCHED_CONFIG", ng, 6)
     checks = tagged(stdout, "SCHED_CHECK", ng, 3)
     profile = mode == "profile"
     counters = tagged(stdout, "SCHED_COUNTERS", ng, len(COUNTERS)) if profile else {}
@@ -115,7 +119,8 @@ def read_arm(stdout, stderr, pair, variant, position, mode, graph, runs, directo
     if set(ids) != set(range(ng)) or len(set(ids.values())) != ng:
         raise ValueError("Missing distinct GPU UUIDs")
     hashes, expected = route_info(directory, cfg, ng, pair["seed"])
-    bits = [int(x in variant.split("+")) for x in ("tail", "vote", "poll")] + [int(profile), 0]
+    actual = control if variant == "baseline" else variant
+    bits = [int(actual in ("tail","tail-hotpair")), 0, 0, int(profile), 0, TRIAL[actual]]
     results = []
     for r in rows:
         rank = int(r["rank"])
@@ -134,7 +139,7 @@ def read_arm(stdout, stderr, pair, variant, position, mode, graph, runs, directo
             raise ValueError("Workload, tolerances or reported error changed")
         c = dict(zip(COUNTERS, counters[rank])) if profile else {}
         if profile and (c["assigned"] != expected[rank] or
-                        not 0 <= c["claims"] <= c["exchanges"] <= c["probes"] or
+                        c["exchanges"] != c["probes"] or not 0 <= c["claims"] <= 32*c["exchanges"] or
                         c["task_scans"] > c["passes"]):
             raise ValueError(f"Invalid scheduler counters or task count on rank {rank}: {c}, expected {expected[rank]}")
         results.append(dict(pair=pair["pair"], case=pair["case"], ngpu=ng, candidate=pair["candidate"],
@@ -186,7 +191,7 @@ def build_controls(binary):
     tokens = c["arguments"] if "arguments" in c else shlex.split(c["command"])
     variants = {"-DFLASHMOE_SCHED_"+name+"=1" for name in ("SKIP_TAIL","EMPTY_VOTE","GUARDED_POLL")}
     def clean(tokens):
-        return [normalize(t) for t in tokens if t not in variants]
+        return [normalize(t) for t in tokens if t not in variants and not t.startswith("-DFLASHMOE_AFFINITY_TRIAL=")]
     response_files = {}
     paths = []
     for i,token in enumerate(tokens):
@@ -213,12 +218,12 @@ def build_controls(binary):
 
 def execute(a, out, plan, graph, runs):
     flavor = "profile" if a.mode == "profile" else "release"
-    bins = {v: a.build_root.resolve()/flavor/v/"testFlashMoE" for v in ["baseline", *a.variants]}
+    bins = {v: a.build_root.resolve()/flavor/(a.control if v == "baseline" else v)/"testFlashMoE" for v in ["baseline", *a.variants]}
     sources = [ROOT/"csrc/CMakeLists.txt", ROOT/"csrc/cmake/SchedulerOptions.cmake", *sorted((ROOT/"csrc/include").rglob("*.cuh")),
                *sorted((ROOT/"csrc/tests").glob("*.cuh")), ROOT/"csrc/tests/flashmoe.cu",
                ROOT/"csrc/tests/scheduler.cu", Path(__file__), EXISTING/"run.py",
                EXISTING/"launch_single_node.sh", Path(__file__).with_name("study.sbatch")]
-    manifest = dict(mode=a.mode, order_seed=a.seed, graph_replays=graph, runs=runs,
+    manifest = dict(mode=a.mode, control=a.control, order_seed=a.seed, graph_replays=graph, runs=runs,
                     gpu_time_unit="ms per forwardHost, including output reset for plural combine",
                     effective_warm_launches=(graph or 1)*runs, plan=plan,
                     sources={str(p.relative_to(ROOT)): digest(p) for p in sources},
@@ -261,7 +266,7 @@ def execute(a, out, plan, graph, runs):
                 stdout, stderr = work/(name+".out"), work/(name+".err")
                 with stdout.open("x") as log, stderr.open("x") as err:
                     subprocess.run(cmd, env={**env, **options}, stdout=log, stderr=err, check=True, timeout=a.timeout)
-                data = read_arm(stdout.read_text(), stderr.read_text(), pair, v, pos, a.mode, graph, runs, route)
+                data = read_arm(stdout.read_text(), stderr.read_text(), pair, v, pos, a.mode, graph, runs, route, a.control)
                 failing_ranks += sum(bool(r["first_errors"] or r["last_errors"]) for r in data)
                 w.writerows(data)
                 f.flush()
@@ -278,8 +283,9 @@ def execute(a, out, plan, graph, runs):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("mode", choices=PROTOCOL)
-    p.add_argument("--variants", nargs="+", choices=VARIANTS, default=["tail", "vote", "poll"])
-    p.add_argument("--cases", nargs="+", choices=CASES, default=list(CASES))
+    p.add_argument("--control", choices=("baseline","tail"), default="baseline")
+    p.add_argument("--variants", nargs="+", choices=VARIANTS, default=["tail"])
+    p.add_argument("--cases", nargs="+", choices=CASES, default=["small","top2"])
     p.add_argument("--gpus", nargs="+", type=int, choices=(1, 4), default=[1])
     p.add_argument("--pairs", type=int)
     p.add_argument("--seed", type=int, help="Order/data seed. Defaults differ by stage")
@@ -287,6 +293,7 @@ def main():
     p.add_argument("--output", type=Path)
     p.add_argument("--timeout", type=int, default=300, help="Seconds per srun")
     a = p.parse_args()
+    if a.control in a.variants: p.error("Candidate equals control")
     pairs, graph, runs = PROTOCOL[a.mode]
     pairs = pairs if a.pairs is None else a.pairs
     if pairs < 1 or (a.mode in ("screen", "confirm") and (pairs % 2 or pairs < 4)):

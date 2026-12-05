@@ -39,11 +39,11 @@ def output(pair, v, case, graph, runs, profile, expected, first_error=0):
                   "NVIDIA A100-SXM4-40GB","sm_80","SingleNode","Gated",128,128,32,128,32,
                   128,2,108,216,0.08,0.008,graph,runs,runs,150.0]
         lines.append(", ".join(map(str, values)))
-        bits = [int(x in v.split("+")) for x in ("tail","vote","poll")]
-        lines += [",".join(map(str, ["SCHED_CONFIG",rank,*bits,int(profile),0])),
+        bits = [int(v in ("tail", "tail-hotpair")), 0, 0]
+        lines += [",".join(map(str, ["SCHED_CONFIG",rank,*bits,int(profile),0,paired.TRIAL[v]])),
                   f"SCHED_CHECK,{rank},{first_error},0,{S*H}"]
         if profile:
-            lines.append(f"SCHED_COUNTERS,{rank},21,42,42,30,{expected[rank]},98,98,39")
+            lines.append(f"SCHED_COUNTERS,{rank},21,42,42,30,{expected[rank]},98,98,39,55,1200,200,100,200,0,0")
         errors.append(f"[FlashMoE rank={rank}] selected_ordinal={rank} GPU=A100 UUID={rank:032x} PCI=0000:03:00.0")
     return "\n".join(lines), "\n".join(errors)
 
@@ -71,11 +71,23 @@ class Pipeline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 paired.route_info(dest,cfg,4,p["seed"]+1)
 
+    def test_tail_control_and_incremental_candidate(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest = Path(d)
+            pair = paired.make_plan(["small"], [1], ["tail-hotpair"], 1, 36)[0]
+            make_fixture(dest, paired.CASES["small"], 1, pair["seed"])
+            for role, actual in (("baseline", "tail"), ("tail-hotpair", "tail-hotpair")):
+                txt, err = output(pair, actual, "small", 2, 32, False, None)
+                paired.read_arm(txt, err, pair, role, 0, "screen", 2, 32, dest, control="tail")
+            txt, err = output(pair, "baseline", "small", 2, 32, False, None)
+            with self.assertRaisesRegex(ValueError, "Binary flags"):
+                paired.read_arm(txt, err, pair, "baseline", 0, "screen", 2, 32, dest, control="tail")
+
     def test_pairing_and_confirmation(self):
-        plan = paired.make_plan(["e16","small"],[1,4],["tail","poll"],32,65)
+        plan = paired.make_plan(["e16","small"],[1,4],["tail","hotpair"],32,65)
         for c in ("e16","small"):
             for ng in (1,4):
-                for v in ("tail","poll"):
+                for v in ("tail","hotpair"):
                     arms = [p["order"][0] for p in plan if (p["case"],p["ngpu"],p["candidate"])==(c,ng,v)]
                     self.assertEqual(arms.count(v),16)
                     self.assertEqual(arms.count("baseline"),16)

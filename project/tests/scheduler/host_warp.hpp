@@ -41,6 +41,10 @@ inline bool __any_sync(uint, bool predicate) {
 inline uint atomicExch(uint* address, uint value) {
   return std::atomic_ref<uint>(*address).exchange(value, std::memory_order_relaxed);
 }
+inline uint atomicAdd(uint* address, uint value) {
+  return std::atomic_ref<uint>(*address).fetch_add(value, std::memory_order_relaxed);
+}
+inline unsigned long long clock64() { return 0; } // functional test only
 inline uint umin(uint x, uint y) { return std::min(x, y); }
 
 namespace cub {

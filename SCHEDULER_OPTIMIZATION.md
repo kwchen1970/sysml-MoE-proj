@@ -2,7 +2,9 @@
 
 Cornell CS 5470 · A100 / SM80 · December 2026
 
-**Start with `tail`.** On all six primary configurations, the uploaded scheduler calls its assignment loop once per outer sweep after every global queue has already been accounted for. The new scheduler skips that call. This removes one of four calls per sweep at 16 and 64 experts and one of five at 128 experts. These fractions count calls in the source. Their contribution to GPU time remains unmeasured.
+**For the current `alyssa-scheduler` branch, use [AFFINITY_EXPERIMENTS.md](AFFINITY_EXPERIMENTS.md).** The material below records the earlier legacy scheduler study. Its path analysis, build switches and job sequence apply to that historical version.
+
+**Historical recommendation.** On all six primary configurations, the uploaded scheduler calls its assignment loop once per outer sweep after every global queue has already been accounted for. The new scheduler skips that call. This removes one of four calls per sweep at 16 and 64 experts and one of five at 128 experts. These fractions count calls in the source. Their contribution to GPU time remains unmeasured.
 
 The package also implements two independently selectable experiments, `vote` for empty task batches and `poll` for busy processor mailboxes. All switches default off. The release baseline includes a byte-identical copy of the uploaded scheduler. No candidate was promoted to the default. The primary workload, work-set size, queue-state size, tile dimensions, capacity, routing, GEMMs and precision are fixed across an A/B pair.
 

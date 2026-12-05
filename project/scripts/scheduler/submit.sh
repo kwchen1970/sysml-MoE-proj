@@ -1,12 +1,12 @@
 #!/bin/bash
 # Run on Perlmutter. Each named output directory is new.
 set -euo pipefail
-account=${1:?Usage: submit.sh GPU_ACCOUNT NEW_STUDY_DIR [tail vote poll]}
+account=${1:?Usage: submit.sh GPU_ACCOUNT NEW_STUDY_DIR [tail hotpair]}
 study=${2:?A new output directory on scratch is required}
 shift 2
 if (( $# == 0 )); then set -- tail; fi
 for variant in "$@"; do
-  case "$variant" in tail|vote|poll|tail+vote|tail+poll|vote+poll|tail+vote+poll) ;; *) exit 2 ;; esac
+  case "$variant" in tail|residual|dispatch|hotpair|tail-hotpair|scanexit|early) ;; *) exit 2 ;; esac
 done
 study=$(realpath -m "$study")
 mkdir -p "$(dirname "$study")"
@@ -26,12 +26,8 @@ build_job=$job
 submit units --dependency="afterok:$build_job" "$driver" test baseline "$@"
 unit_job=$job
 submit check --dependency="afterok:$unit_job" "$driver" check --gpus 1 --variants "$@" \
-  --cases top2 e16 e64 e128 small --output "$study/check"
-# The measured arms also check the reference. A known baseline mismatch is
-# retained in the data and need not prevent diagnostics on unrelated workloads.
-submit screen1 --dependency="afterok:$unit_job" "$driver" screen --gpus 1 \
-  --variants "$@" --output "$study/screen1"
-screen1_job=$job
-submit screen4 --dependency="afterok:$screen1_job" "$driver" screen --gpus 4 \
-  --variants "$@" --output "$study/screen4"
+  --cases small top2 --output "$study/check"
+check_job=$job
+submit screen1 --dependency="afterok:$check_job" "$driver" screen --gpus 1 \
+  --variants "$@" --cases small top2 --output "$study/screen1"
 printf 'Study %s\n' "$study"

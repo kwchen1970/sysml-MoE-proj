@@ -1,13 +1,6 @@
 #pragma once
 #include "infra/scheduler_options.cuh"
 
-#if FLASHMOE_SCHED_EMPTY_VOTE || FLASHMOE_SCHED_GUARDED_POLL || FLASHMOE_SCHED_PROFILE
-#error "This port currently supports baseline and tail only"
-#endif
-
-#if !FLASHMOE_SCHED_SKIP_TAIL
-#include "scheduler_baseline.cuh"
-#else
 /******************************************************************************
  * Copyright (c) 2026, Osayamen Jonathan Aimuyo.
  ******************************************************************************/
@@ -121,19 +114,30 @@ namespace flashmoe::scheduler
                      unsigned int* __restrict__ const& sQ,
                      uint* __restrict__ const& rQ,
                      TQSignal* __restrict__ const& pDB,
-                     const bool& isMedley = false) {
+                     Counters& stats, const bool& isMedley = false) {
     __shared__ WarpScan::TempStorage wSt;
+    FLASHMOE_SCHED_COUNT(++stats.passes);
+    FLASHMOE_SCHED_COUNT(++stats.taskScans);
     uint queueSlot;
     uint taskTally;
     // things are about to get warped :)
     // Aggregate tally across the warp
     __syncwarp();
     WarpScan(wSt).InclusiveSum(lTt, queueSlot, taskTally);
+    FLASHMOE_SCHED_COUNT(stats.emptyCalls += (taskTally == 0));
+#if FLASHMOE_AFFINITY_TRIAL == 4
+    // The preceding pass drained every global checkpoint. The cursor is normalized.
+    if (!taskTally) return;
+#endif
     queueSlot -= lTt;
     auto prefixTaskSum = 0U;
     while (taskTally) {
       // Find processors if we are not currently aware of any
       while (!processorTally) {
+        FLASHMOE_SCHED_COUNT(++stats.refills);
+#if FLASHMOE_SCHED_PROFILE
+        const auto refillStart = clock64();
+#endif
         CS_SCAN(cs_processor_scan,1);
         LP_SCAN(lp_selection);
 #if FLASHMOE_PROCESSOR_BITMAP
@@ -147,6 +151,9 @@ namespace flashmoe::scheduler
           if(base+threadIdx.x<words){
             word=(base+threadIdx.x+gRQIdx/32)%words;
             mask=availability::claim_word(sQ,word);
+            FLASHMOE_SCHED_COUNT(++stats.probes);
+            FLASHMOE_SCHED_COUNT(++stats.exchanges);
+            FLASHMOE_SCHED_COUNT(stats.claims += __popc(mask));
             CS_CHECK(cs_processor_scan,mask);
             LP_CHECK(lp_selection,mask);
           }
@@ -178,6 +185,9 @@ namespace flashmoe::scheduler
           const auto idx = j * schedulerCount + threadIdx.x;
           if (idx < processors) {
             const auto readiness = availability::claim_one(sQ,idx);
+            FLASHMOE_SCHED_COUNT(++stats.probes);
+            FLASHMOE_SCHED_COUNT(++stats.exchanges);
+            FLASHMOE_SCHED_COUNT(stats.claims += readiness);
             CS_CHECK(cs_processor_scan,readiness);
             LP_CHECK(lp_selection,readiness);
             lPt += readiness;
@@ -204,6 +214,7 @@ namespace flashmoe::scheduler
           __syncwarp();
         }
 #endif
+        FLASHMOE_SCHED_COUNT(stats.refillCycles += clock64() - refillStart);
       }
       // schedule tasks
       const auto tasks = cute::min(processorTally, taskTally);
@@ -270,7 +281,7 @@ namespace flashmoe::scheduler
            uint* __restrict__ const& scratch, // pre-filled with 1
            const uint& processors,
            const cuda::fast_mod_div<uint>& processors_v,
-           const uint& processorTally) {
+           const uint& processorTally, Counters& stats) {
     __shared__ WarpScan::TempStorage wSt;
     cutlass::Array<uint, processor_state_size> sQState{};
     /// read through the ready queue first
@@ -351,6 +362,9 @@ namespace flashmoe::scheduler
         if (sQState[j]) {
           const auto pid = pids[j];
           const auto isReady = availability::claim_one(sQ,pid);
+          FLASHMOE_SCHED_COUNT(++stats.probes);
+          FLASHMOE_SCHED_COUNT(++stats.exchanges);
+          FLASHMOE_SCHED_COUNT(stats.claims += isReady);
           sQState[j] = !isReady;
           if (isReady) {
             // interrupt processor
@@ -362,6 +376,17 @@ namespace flashmoe::scheduler
         }
       }
     }
+  }
+
+  __device__ __forceinline__
+  void finishAffinityWindow(uint gw, uint& window, uint* taskBound, uint& tTB) {
+    window = gw + 1;
+    if (!threadIdx.x) {
+      cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tb{*taskBound};
+      tTB = tb.load(cuda::memory_order_relaxed);
+    }
+    __syncwarp();
+    tTB = __shfl_sync(0xffffffff, tTB, 0);
   }
 
   // Issue at most one wave of free CTAs, preferring two experts whose weights
@@ -392,7 +417,7 @@ namespace flashmoe::scheduler
                    uint& gRQIdx,
                    uint& processorTally,
                    uint& scheduled,
-                   uint& tTB) {
+                   uint& tTB, Counters& stats) {
     constexpr auto schedulerCount = SCHEDULER_COUNT;
     constexpr int sL = static_cast<int>(subscribers / schedulerCount);
     constexpr auto dQL = QUEUE_STATE_SIZE;
@@ -413,6 +438,7 @@ namespace flashmoe::scheduler
     uint window = 0;
     const uint nWindows = dT + 1;
     while (scheduled < tTB) {
+      FLASHMOE_SCHED_COUNT(++stats.sweeps);
       LocalQueue local[kLocal];
       unsigned take[kLocal];
       #pragma unroll
@@ -425,6 +451,7 @@ namespace flashmoe::scheduler
       for (uint i = 0; i < sL; ++i) {
         auto* __restrict__ tqHp = tQHeads + (i * schedulerCount + threadIdx.x);
         cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*tqHp};
+        FLASHMOE_SCHED_COUNT(++stats.headLoads);
         const unsigned pending = tqh.load(cuda::memory_order_acquire) - tqState[i].tQTail;
         if (pending) {
           const uint tid = i * schedulerCount + threadIdx.x;
@@ -435,7 +462,7 @@ namespace flashmoe::scheduler
 
       const uint gw = window % nWindows;
       const uint sBIdx = threadIdx.x + (gw * dQL / bSw) * schedulerCount;
-      auto sBS = bitSet[sBIdx];
+      auto sBS = gw * dQL * schedulerCount + threadIdx.x < gtQCL ? bitSet[sBIdx] : BitSet{};
       #pragma unroll
       for (uint pJ = 0; pJ < dQL; ++pJ) {
         const uint qIdx = schedulerCount * (dQL * gw + pJ) + threadIdx.x;
@@ -444,6 +471,7 @@ namespace flashmoe::scheduler
         unsigned expert = kNoExpert;
         if (qIdx < gtQCL && !sBS.get(bIdx)) {
           cuda::atomic_ref<unsigned int, cuda::thread_scope_device> gtqH{*(gtQHeads + qIdx)};
+          FLASHMOE_SCHED_COUNT(++stats.headLoads);
           tasks = gtqH.load(cuda::memory_order_acquire);
           if (tasks) {
             const unsigned group = qIdx / ecTilesM;
@@ -454,6 +482,21 @@ namespace flashmoe::scheduler
         tqState[sL + pJ].tQTail = 0u;
       }
 
+#if FLASHMOE_AFFINITY_TRIAL == 5
+      bool pendingInLane = false;
+      #pragma unroll
+      for (int i = 0; i < kLocal; ++i) pendingInLane |= local[i].tasks != 0;
+      if (!__any_sync(0xffffffffu, pendingInLane)) {
+        // Empty histograms select no sticky experts; discovery published nothing.
+        sticky0 = sticky1 = kNoExpert;
+        FLASHMOE_SCHED_COUNT(++stats.emptyWindows);
+        finishAffinityWindow(gw, window, taskBound, tTB);
+        continue;
+      }
+#endif
+#if FLASHMOE_SCHED_PROFILE
+      const auto histogramStart = clock64();
+#endif
       if (threadIdx.x == 0) {
         for (unsigned e = 0; e < nLx; ++e) {
           affHist[e] = 0u;
@@ -467,6 +510,10 @@ namespace flashmoe::scheduler
         }
       }
       __syncwarp();
+      FLASHMOE_SCHED_COUNT(stats.histCycles += clock64() - histogramStart);
+#if FLASHMOE_SCHED_PROFILE
+      const auto selectionStart = clock64();
+#endif
       if (threadIdx.x == 0) {
         unsigned hot0 = kNoExpert;
         unsigned hot1 = kNoExpert;
@@ -497,18 +544,25 @@ namespace flashmoe::scheduler
       __syncwarp();
       const unsigned slots = processorTally == 0 ? processors : processorTally;
       if (threadIdx.x == 0) {
+#if FLASHMOE_AFFINITY_TRIAL == 3
+        // chooseHotExperts returns distinct valid indices or kNoExpert.
+        const unsigned hotTotal = (hot0 == kNoExpert ? 0u : affHist[hot0]) +
+                                  (hot1 == kNoExpert ? 0u : affHist[hot1]);
+#else
         unsigned hotTotal = 0u;
         for (unsigned e = 0; e < nLx; ++e) {
           if (isHotExpert(e, hot0, hot1)) {
             hotTotal += affHist[e];
           }
         }
+#endif
         const bool admitCold = hotTotal < slots;
         clampToSlots(affLaneHot, schedulerCount, admitCold ? 0xffffffffu : slots, affHotBudget);
         const unsigned coldSlots = admitCold && slots > hotTotal ? slots - hotTotal : 0u;
         clampToSlots(affLaneCold, schedulerCount, coldSlots, affColdBudget);
       }
       __syncwarp();
+      FLASHMOE_SCHED_COUNT(stats.selectCycles += clock64() - selectionStart);
       assignQueues(local, static_cast<unsigned>(kLocal), hot0, hot1,
                    affHotBudget[threadIdx.x], affColdBudget[threadIdx.x], take);
 
@@ -540,21 +594,19 @@ namespace flashmoe::scheduler
       for (int i = 0; i < kLocal; ++i) {
         lTt += tqState[i].tasks;
       }
-      if (__any_sync(0xffffffffu, lTt != 0)) {
-      schedulerLoop<processor_state_size, subCount, sL, schedCount>(
-        tqState, processors, processors_v, tilesN1, sO, dQL * gw, lTt,
-        processorTally, gRQIdx, scheduled, sQ, rQ, pDB, true);
+      FLASHMOE_SCHED_COUNT(stats.emptyWindows += !__any_sync(0xffffffffu, lTt != 0));
+#if FLASHMOE_SCHED_SKIP_TAIL || FLASHMOE_AFFINITY_TRIAL == 2
+      if (__any_sync(0xffffffffu, lTt != 0))
+#endif
+      {
+        schedulerLoop<processor_state_size, subCount, sL, schedCount>(
+          tqState, processors, processors_v, tilesN1, sO, dQL * gw, lTt,
+          processorTally, gRQIdx, scheduled, sQ, rQ, pDB, stats, true);
       }
 
       sticky0 = hot0;
       sticky1 = hot1;
-      window = gw + 1;
-      if (!threadIdx.x) {
-        cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tb{*taskBound};
-        tTB = tb.load(cuda::memory_order_relaxed);
-      }
-      __syncwarp();
-      tTB = __shfl_sync(0xffffffff, tTB, 0);
+      finishAffinityWindow(gw, window, taskBound, tTB);
     }
   }
 
@@ -584,6 +636,10 @@ namespace flashmoe::scheduler
     static_assert(sizeof(TQSignal) == sizeof(uint64_t) && alignof(TQSignal) == alignof(uint64_t));
     // Assumptions are below, will assert them host-side
     // PROCESSOR_STATE_SIZE * schedulerCount >= processors
+    Counters stats{};
+#if FLASHMOE_SCHED_PROFILE
+    const auto startClock = clock64();
+#endif
     uint scheduled = 0U;
     constexpr auto schedulerCount = SCHEDULER_COUNT; // number of scheduler threads
     static_assert(subscribers % schedulerCount == 0);
@@ -609,11 +665,12 @@ namespace flashmoe::scheduler
       if (tQ != nullptr && nLx > 0 && nLx <= 256 && ecTilesM > 0) {
         runAffinity<subscribers, processor_state_size>(
           tqState, processors, processors_v, tilesN1, sO, gtQCL, bitSet, tQHeads, gtQHeads,
-          taskBound, rQ, sQ, pDB, tQ, nLx, ecTilesM, dT, gRQIdx, processorTally, scheduled, tTB);
+          taskBound, rQ, sQ, pDB, tQ, nLx, ecTilesM, dT, gRQIdx, processorTally, scheduled, tTB, stats);
         ranAffinity = true;
       }
     }
     if (!ranAffinity) while (scheduled < tTB) {
+      FLASHMOE_SCHED_COUNT(++stats.sweeps);
       // statically sweep tQ for tasks
       uint lTt = 0U; // local task tally
       { CS_SCAN(cs_task_scan,0);
@@ -660,7 +717,7 @@ namespace flashmoe::scheduler
         bitSet[threadIdx.x] = sBS;
         // schedule observed tasks
         schedulerLoop<processor_state_size, subscribers, sL, schedulerCount>(tqState, processors, processors_v, tilesN1, sO, 0, lTt,
-        processorTally, gRQIdx, scheduled, sQ, rQ, pDB, true);
+        processorTally, gRQIdx, scheduled, sQ, rQ, pDB, stats, true);
 
         for (uint i = 1; i < dT; ++i) {
           const uint sBIdx = threadIdx.x + (i * dQL / bSw) * schedulerCount;
@@ -689,7 +746,7 @@ namespace flashmoe::scheduler
           bitSet[sBIdx] = sBS;
           // schedule observed tasks
           schedulerLoop<processor_state_size, subscribers, sL, schedulerCount>(tqState, processors, processors_v, tilesN1, sO, i * dQL,
-          lTt, processorTally, gRQIdx, scheduled, sQ, rQ, pDB);
+          lTt, processorTally, gRQIdx, scheduled, sQ, rQ, pDB, stats);
         }
       }
       if (threadIdx.x < gtQCL - dT * dQL * schedulerCount) {
@@ -720,9 +777,12 @@ namespace flashmoe::scheduler
         bitSet[sBIdx] = sBS;
       }
       // schedule observed tasks
-      if (dT == 0 || gtQCL % (schedulerCount * dQL) != 0) {
+#if FLASHMOE_SCHED_SKIP_TAIL || FLASHMOE_AFFINITY_TRIAL == 1
+      if (dT == 0 || gtQCL % (schedulerCount * dQL) != 0)
+#endif
+      {
       schedulerLoop<processor_state_size, subscribers, sL, schedulerCount>(tqState, processors, processors_v, tilesN1, sO, dQL * dT,
-      lTt, processorTally, gRQIdx, scheduled, sQ, rQ, pDB, dT == 0);
+      lTt, processorTally, gRQIdx, scheduled, sQ, rQ, pDB, stats, dT == 0);
       }
 
       if (!threadIdx.x) {
@@ -740,9 +800,10 @@ namespace flashmoe::scheduler
       inr.store(1, cuda::memory_order_relaxed);
     }
     // interrupt processors
-    sPI<processor_state_size, schedulerCount>(rQ, sQ, pDB, gRQIdx, interruptScratch, processors, processors_v, processorTally);
+    sPI<processor_state_size, schedulerCount>(rQ, sQ, pDB, gRQIdx, interruptScratch, processors, processors_v, processorTally, stats);
+    FLASHMOE_SCHED_COUNT(stats.assigned = scheduled);
+    FLASHMOE_SCHED_COUNT(stats.cycles = clock64() - startClock);
+    FLASHMOE_SCHED_COUNT(lastCounters[threadIdx.x] = stats);
   }
 }
 #endif //SCHEDULER_CUH
-
-#endif

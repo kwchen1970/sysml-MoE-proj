@@ -11,10 +11,12 @@ constexpr uint subscribers = 96, primarySlots = subscribers * 3;
 using flashmoe::TQSignal;
 constexpr uint width = 3;
 
-void exercise(uint processors, uint queues, uint parents, bool delay) {
+void exercise(uint processors, uint queues, uint parents, bool delay, bool affinity = false) {
   using namespace flashmoe;
   std::vector<uint> status(processors), heads(queues), primary(subscribers);
   std::vector<TQSignal> boxes(processors);
+  std::vector<Task> descriptors(primarySlots);
+  for (uint i=0; i<primarySlots; ++i) descriptors[i].ingredients.localExpertIdx = i%16;
   const auto signal = [&](uint p) { return std::atomic_ref<uint64_t>(
       *reinterpret_cast<uint64_t*>(&boxes[p])); };
   for (uint epoch=0; epoch<2; ++epoch) {
@@ -40,7 +42,7 @@ void exercise(uint processors, uint queues, uint parents, bool delay) {
         ++launched;
         scheduler::start<subscribers>(interruptScratch.data(), bits.data(), processors,
             divisor, width, primarySlots, queues, intr.data(), primary.data(), heads.data(),
-            &bound, ring.data(), status.data(), boxes.data());
+            &bound, ring.data(), status.data(), boxes.data(), affinity ? descriptors.data() : nullptr, 16, 1);
       });
     }
     while (launched.load() != 32) std::this_thread::yield();
@@ -91,8 +93,8 @@ void exercise(uint processors, uint queues, uint parents, bool delay) {
 #if FLASHMOE_SCHED_PROFILE
     const auto& w = scheduler::lastCounters[0];
     const uint groups = queues / 64;
-    const uint passes = groups + (!FLASHMOE_SCHED_SKIP_TAIL || !groups || queues%64 ? 1 : 0);
-    if (w.assigned != actualBound || w.passes != passes*w.sweeps || w.taskScans > w.passes)
+    const uint passes = groups + (!(FLASHMOE_SCHED_SKIP_TAIL || FLASHMOE_AFFINITY_TRIAL==1) || !groups || queues%64 ? 1 : 0);
+    if (w.assigned != actualBound || (!affinity && w.passes != passes*w.sweeps) || w.taskScans > w.passes)
       throw std::runtime_error("Invalid scheduler counters");
 #endif
   }
@@ -110,5 +112,8 @@ int main() {
   exercise(31, 129, 12, false);
   exercise(31, 192, 12, true);
   exercise(33, 256, 17, false);
-  std::cout << "11 scenarios x 2 consecutive epochs passed\n";
+  exercise(7,16,9,true,true);
+  exercise(33,64,10,true,true);
+  exercise(5,65,3,true,true);
+  std::cout << "14 scenarios x 2 consecutive epochs passed\n";
 }

@@ -82,16 +82,18 @@ inline void printCounters(int rank, cudaStream_t stream) {
   CHECK_CUDA(cudaMemcpyFromSymbolAsync(lanes, lastCounters, sizeof(lanes), 0,
                                       cudaMemcpyDeviceToHost, stream));
   CHECK_CUDA(cudaStreamSynchronize(stream));
-  unsigned long long probes = 0, exchanges = 0, claims = 0;
+  unsigned long long probes = 0, exchanges = 0, claims = 0, headLoads = 0;
   for (const auto& lane : lanes) {
+    headLoads += lane.headLoads;
     probes += lane.probes;
     exchanges += lane.exchanges;
     claims += lane.claims;
   }
   const auto& w = lanes[0];
-  std::printf("SCHED_COUNTERS,%d,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
+  std::printf("SCHED_COUNTERS,%d,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
               rank, w.sweeps, w.passes, w.taskScans, w.refills, w.assigned,
-              probes, exchanges, claims);
+              probes, exchanges, claims, headLoads, w.cycles, w.refillCycles, w.histCycles,
+              w.selectCycles, w.emptyCalls, w.emptyWindows);
 }
 #endif
 }
