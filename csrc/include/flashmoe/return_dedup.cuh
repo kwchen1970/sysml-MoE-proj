@@ -146,8 +146,8 @@ namespace flashmoe::dedup {
     const uint32_t* flagMeta = meta + base + 2U * static_cast<size_t>(dd.epn) * roundEC;
     const size_t rowBytes = static_cast<size_t>(H) * 2;
     const int rowVecs = static_cast<int>(rowBytes / sizeof(uint4));
-    constexpr flashmoe::Converter<__nv_bfloat16, float> toF{};
-    constexpr flashmoe::Converter<float, __nv_bfloat16> toB{};
+    constexpr flashmoe::Converter<float, __nv_bfloat16> toF{}; // bf16 -> float
+    constexpr flashmoe::Converter<__nv_bfloat16, float> toB{}; // float -> bf16
 
     __shared__ uint32_t sNUnique, sTok, sFlags;
     __shared__ float sP0, sP1;
