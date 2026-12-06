@@ -341,12 +341,17 @@ namespace flashmoe::subscriber
           if (topo == Topology::MIXED && pLI.isRemote) {
             if constexpr (wire::enabled()) {
               // Park scales in this peer/expert's GEMM0 staging (unused until GEMM0 runs).
+              // Use a single lane for in-place dequant: warp-striped expand still
+              // has same-round Element/int8 alias races that survive barriered stripes
+              // (observed ~63% isclose miss on g8 after race-fix rebuilds).
               const size_t stagingOffset = static_cast<size_t>(args.roundEC) * args.I * sizeof(Element) *
                 static_cast<size_t>(peerIdx * args.nLx + myLocalExIdx);
               auto* scaleScratch = reinterpret_cast<float*>(args.GEMM0Staging + stagingOffset);
-              wire::dequantGroup<Element>(
-                reinterpret_cast<Element*>(packet), scaleScratch,
-                sigPayload.routedTokens, args.H, laneId, WARP_SIZE);
+              if (laneId == 0) {
+                wire::dequantGroup<Element>(
+                  reinterpret_cast<Element*>(packet), scaleScratch,
+                  sigPayload.routedTokens, args.H, /*lane=*/0, /*stride=*/1);
+              }
               __syncwarp();
             }
             // col-major indexing
