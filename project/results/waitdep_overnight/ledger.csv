@@ -93,3 +93,15 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721985,g8:4096:32,wirecomp6,195.628,64.517,3,fail_numerics,OOP dispatch still ~63% err
 2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,fuse5,5.058,0.000,3,ok,
 2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,wirecomp6,232.388,86.389,3,fail_numerics,OOP dispatch still ~86% err
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:4096:32,fuse5,2.973,0.000,6,ok,return-only full-put WIN
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:4096:32,wirecomp5r,2.626,0.000,6,ok_speedup,1.132x
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:8192:32,fuse5,5.959,0.000,6,ok,return-only full-put WIN
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:8192:32,wirecomp5r,4.883,0.000,6,ok_speedup,1.220x
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:16384:32,fuse5,12.030,0.000,6,ok,return-only full-put WIN
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:16384:32,wirecomp5r,10.131,0.000,6,ok_speedup,1.187x
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721218,g16:4096:32,fuse5,4.950,0.000,5,ok,return-only full-put WIN
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721218,g16:4096:32,wirecomp5r,4.655,0.000,5,ok_speedup,1.063x
+2026-12-05 17:03,wirecomp,wirecomp6,741f04e,62722200,g8:4096:32,fuse5,2.917,0.000,3,ok,both hops short puts
+2026-12-05 17:03,wirecomp,wirecomp6,741f04e,62722200,g8:4096:32,wirecomp6,190.499,61.355,3,fail_numerics,both hops short puts
+2026-12-05 17:03,wirecomp,wirecomp6r,741f04e,62722201,g8:4096:32,fuse5,3.034,0.000,3,ok,return-only SHORT put breaks
+2026-12-05 17:03,wirecomp,wirecomp6r,741f04e,62722201,g8:4096:32,wirecomp6r,190.407,61.852,3,fail_numerics,return-only SHORT put breaks
