@@ -44,6 +44,14 @@ public:
     }
     std::ofstream f(prefix+".digests.csv",std::ios::app);f<<label<<','<<bytes<<','<<hash<<'\n';if(!f)throw std::runtime_error("Cannot write digests");
   }
+  template<class T> void expert_snapshot(const std::string& stage,size_t expert,const T* ptr,size_t rows,size_t cols,cudaStream_t stream){
+    if(!requested()||!std::getenv("FLASHMOE_EXPERT_SNAPSHOTS"))return;
+    static_assert(sizeof(T)==2);check(cudaStreamSynchronize(stream));std::vector<T> data(rows*cols);
+    check(cudaMemcpy(data.data(),ptr,data.size()*sizeof(T),cudaMemcpyDeviceToHost));
+    const auto path=prefix+"."+stage+".expert"+std::to_string(expert)+".bf16";
+    if(std::filesystem::exists(path))throw std::runtime_error("Refusing expert snapshot overwrite");
+    std::ofstream f(path,std::ios::binary);f.write(reinterpret_cast<const char*>(data.data()),data.size()*sizeof(T));if(!f)throw std::runtime_error("Cannot write expert snapshot");
+  }
   void float_snapshot(const std::string& label,const float* ptr,size_t count,cudaStream_t stream){
     if(!requested())return;check(cudaStreamSynchronize(stream));std::vector<float> data(count);
     check(cudaMemcpy(data.data(),ptr,count*sizeof(float),cudaMemcpyDeviceToHost));

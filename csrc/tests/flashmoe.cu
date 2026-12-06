@@ -20,6 +20,7 @@
 #include "scheduler_trace_host.cuh"
 #include "single_node_init.cuh"
 #include "bitmap_experiment_host.cuh"
+#include "routing_replay_host.cuh"
 
 template<typename TileGEMM, typename Activation, flashmoe::MLPMatmulType mt, typename ElementC, typename Element>
 __device__ __forceinline__
@@ -213,7 +214,7 @@ void reference(const flashmoe::TPS* __restrict__ const& tokenIds,
   const AccumType& swishAlpha, const AccumType& swishBeta,
   const size_t& S, const size_t& H, const size_t& EC, const size_t& E, const size_t& I, const size_t& topK,
   const int& num_sms,
-  cudaStream_t stream, float* diagnostic_fp32=nullptr,float* diagnostic_abs=nullptr) {
+  cudaStream_t stream, float* diagnostic_fp32=nullptr,float* diagnostic_abs=nullptr,bitmap_experiment::Artifacts* expert_artifacts=nullptr) {
 #if defined(FLASHMOE_NVTX) && FLASHMOE_NVTX
   const flashmoe::flashmoeRange range{"Reference"};
 #endif
@@ -266,12 +267,14 @@ void reference(const flashmoe::TPS* __restrict__ const& tokenIds,
       gk<TileGEMM0, Activation, Config::MT::value><<<blocks0, threads, GEMM0SharedSize, stream>>>
       (ref_input, expertU, expertUV, ref_interim0, biasU, biasUV, swishAlpha, swishBeta,
         roundEC, I, H);
+      if(expert_artifacts)expert_artifacts->expert_snapshot("reference_gemm0",i,ref_interim0,count,I,stream);
       // do GEMM 1 + bias
       auto* __restrict__ expertD = expertDown + i * (static_cast<size_t>(H) * I);
       auto* __restrict__ biasD = biasDown + i * H;
       gk<TileGEMM1, cublasdx::identity, flashmoe::MLPMatmulType::vanilla><<<blocks1, threads, GEMM1SharedSize, stream>>>
       (ref_interim0, expertD, nonV, ref_interim1, biasD, nonV,
         nonAlpha, nonBeta, roundEC, H, I);
+      if(expert_artifacts)expert_artifacts->expert_snapshot("reference_gemm1",i,ref_interim1,count,H,stream);
       // do combine
       combineReference<<<count, threads, 0, stream>>>(S, H, roundEC, count, topK, ref_interim1, tIds, ref_out);
       if(diagnostic_fp32)combineDiagnosticFP32<<<count,threads,0,stream>>>(H,count,ref_interim1,tIds,diagnostic_fp32,diagnostic_abs);
@@ -596,9 +599,13 @@ void kickstart(const Options& opts) {
     .EC = static_cast<int>(opts.EC),
     .roundEC = cute::ceil_div(static_cast<int>(opts.EC), bM) * bM
   };
-  // run fused gate to populate tokenIndices and expertCounts
-  flashmoe::gate::forwardKernel<GateTile, Arch, gateThreads, grl, sro, rl, AccumType, Element>
-  <<<gateBlocks, gateThreads, gateShared, stream>>>(gkArgs, gateCtx);
+  // Production keeps the original gate; replay bypasses ONLY this untimed gate.
+  auto launchGate=[&](){
+    flashmoe::gate::forwardKernel<GateTile, Arch, gateThreads, grl, sro, rl, AccumType, Element>
+    <<<gateBlocks, gateThreads, gateShared, stream>>>(gkArgs,gateCtx);
+  };
+  if(!bitmap_experiment::replay_requested())launchGate();
+  bitmap_experiment::routing_fixture(expertCounts,moeContext.tokenIndices,opts.S,opts.H,opts.I,opts.E,opts.k,opts.EC,roundEC,bM,world,epRank,stream);
   auto flashMK = [&](const flashmoe::Topology topology, const uint& k_runs) {
     if (topology == flashmoe::Topology::NVLINK_ONLY) {
       for (int i = 0; i < k_runs; ++i) {
@@ -643,12 +650,26 @@ void kickstart(const Options& opts) {
 #endif
   flashMK(moeContext.topo, 1);
   CHECK_CUDA(cudaPeekAtLastError());
+  // Single-GPU expert diagnostics read persistent buffers after completion.
+  // No per-task logging, new device synchronization, or timed-region copies.
+  if(artifacts.requested()&&std::getenv("FLASHMOE_EXPERT_SNAPSHOTS")){
+    if(world!=1)throw std::runtime_error("Expert snapshots currently require one GPU");
+    std::vector<int> counts(opts.E);CHECK_CUDA(cudaMemcpyAsync(counts.data(),expertCounts,opts.E*sizeof(int),cudaMemcpyDeviceToHost,stream));CHECK_CUDA(cudaStreamSynchronize(stream));
+    for(size_t e=0;e<opts.E;++e){
+      const auto n=std::min(static_cast<size_t>(counts[e]),opts.EC);
+      const auto* g0=reinterpret_cast<const Element*>(moeContext.GEMM0Staging)+e*roundEC*opts.I;
+      // Heap stage=1, receive cell=1, peer=0 => (4*expert+3)*roundEC rows.
+      const auto* g1=reinterpret_cast<const Element*>(moeContext.symHeap)+(4*e+3)*roundEC*opts.H;
+      artifacts.expert_snapshot("actual_gemm0",e,g0,n,opts.I,stream);
+      artifacts.expert_snapshot("actual_gemm1",e,g1,n,opts.H,stream);
+    }
+  }
   // check correctness
   using ActType = flashmoe::ActivationType<AccumType, act>::AT;
   reference<Config, mt, GEMM0Sz, GEMM1Sz, ActType, AccumType>(moeContext.tokenIndices, tokens,
     referenceInput, expertUpWeights, expertUpV, expertDownWeights, biasUp, biasUpV, biasDown,
     referenceInterim0, referenceInterim1, expertCounts, referenceOut,
-    swishAlpha, swishBeta, opts.S, opts.H, opts.EC, opts.E, opts.I, opts.k, num_sms, stream,diagnosticFP32,diagnosticAbs);
+    swishAlpha, swishBeta, opts.S, opts.H, opts.EC, opts.E, opts.I, opts.k, num_sms, stream,diagnosticFP32,diagnosticAbs,&artifacts);
   CHECK_CUDA(cudaPeekAtLastError());
 
   auto tC = matx::make_tensor<MT>(reinterpret_cast<MT*>(moeOut), {static_cast<matx::index_t>(opts.S), static_cast<matx::index_t>(opts.H)});
@@ -762,6 +783,44 @@ void kickstart(const Options& opts) {
 #else
   if(std::getenv("FLASHMOE_SELECTION_PREFIX"))throw std::runtime_error("Selection profile requires FLASHMOE_SELECTION_PROFILE=ON");
 #endif
+  // Optional separate normal-routing timing: gate + dispatch + experts + combine.
+  // Never use replay data for this scope or compare it as a matched layer sample.
+  if(const char* normal_path=std::getenv("FLASHMOE_NORMAL_E2E_PREFIX")){
+#if FLASHMOE_PROJECT_TRACE || FLASHMOE_SCHED_TRACE || FLASHMOE_SELECTION_PROFILE
+    throw std::runtime_error("Normal end-to-end timing requires instrumentation compiled out");
+#else
+    if(std::getenv("FLASHMOE_ROUTING_CAPTURE")||bitmap_experiment::replay_requested()||world!=1||!*normal_path)
+      throw std::runtime_error("Normal end-to-end timing requires one GPU and normal routing");
+    cudaEvent_t na,nb;CHECK_CUDA(cudaEventCreate(&na));CHECK_CUDA(cudaEventCreate(&nb));
+    auto normal_iteration=[&](){launchGate();flashMK(moeContext.topo,1);};
+    for(unsigned i=0;i<opts.warmup;++i)normal_iteration();
+    CHECK_CUDA(cudaEventRecord(na,stream));
+    for(unsigned i=0;i<opts.runs;++i)normal_iteration();
+    CHECK_CUDA(cudaEventRecord(nb,stream));CHECK_CUDA(cudaEventSynchronize(nb));
+    float total=0;CHECK_CUDA(cudaEventElapsedTime(&total,na,nb));
+    // Preserve the actual final admission for numerical reproduction; this
+    // untimed capture does not affect the preceding gate-inclusive measurement.
+    const auto normal_route=std::string(normal_path)+".routing.bin";
+    bitmap_experiment::routing_fixture(expertCounts,moeContext.tokenIndices,opts.S,opts.H,opts.I,opts.E,opts.k,opts.EC,roundEC,bM,world,epRank,stream,normal_route.c_str());
+    // Compare final output with its OWN final gate result, not the initial table.
+    CHECK_CUDA(cudaMemsetAsync(referenceOut,0,sizeof(Element)*opts.S*opts.H,stream));
+    reference<Config,mt,GEMM0Sz,GEMM1Sz,ActType,AccumType>(moeContext.tokenIndices,tokens,
+      referenceInput,expertUpWeights,expertUpV,expertDownWeights,biasUp,biasUpV,biasDown,
+      referenceInterim0,referenceInterim1,expertCounts,referenceOut,swishAlpha,swishBeta,
+      opts.S,opts.H,opts.EC,opts.E,opts.I,opts.k,num_sms,stream);
+    (num_matches=matx::sum(matx::isclose(tC,tRef,opts.rtol,opts.atol))).run(exec);exec.sync();
+    const double mismatch=(1.0-static_cast<double>(num_matches())/static_cast<double>(tC.TotalSize()))*100;
+    artifacts.snapshot("normal_e2e_output",moeOut,referenceOut,opts.S*opts.H,stream);
+    artifacts.snapshot("normal_e2e_reference",referenceOut,referenceOut,opts.S*opts.H,stream);
+    const auto path=std::string(normal_path)+".json";
+    if(std::filesystem::exists(path))throw std::runtime_error("Refusing normal timing overwrite");
+    std::ofstream f(path);f.precision(9);
+    f<<"{\"gate_included\":true,\"replay\":false,\"iterations\":"<<opts.runs
+     <<",\"time_ms\":"<<total/opts.runs<<",\"error_pct\":"<<mismatch<<"}";
+    if(!f)throw std::runtime_error("Cannot write normal end-to-end timing");
+    CHECK_CUDA(cudaEventDestroy(na));CHECK_CUDA(cudaEventDestroy(nb));
+#endif
+  }
   // Opt-in host export after timing/capture; does not alter gate or GPU tasks.
   flashmoe_occupancy::export_counts(expertCounts, epRank, world, opts.S, opts.H, opts.I,
     opts.E, opts.k, opts.EC, bM, bN0, bN1, stream);

@@ -70,7 +70,7 @@ public:
     check(cudaMemcpy(states.data(),buffer.states,sizeof(State)*buffer.writers,cudaMemcpyDeviceToHost));
     std::ofstream events(path+".events.csv"),counters(path+".counters.csv"),probe(path+".probe.csv");
     if(!events||!counters||!probe)throw std::runtime_error("Cannot open causal outputs");
-    events<<"rank,ngpu,E,k,writer,kind,begin_ns,end_ns,task_key,count,stride,block,thread,sm,target,task_type,peer,off_node\n";
+    events<<"rank,ngpu,E,k,writer,kind,begin_ns,end_ns,task_key,count,stride,block,thread,sm,target,task_type,peer,off_node,expert,tile,row_start\n";
     counters<<"rank,ngpu,E,k,writer,block,thread,category,checks,successes,scan_lane_ns,dropped\n";
     const char* names[]={"publish","discover","assign","observe","task_start","task_end","wait_begin",
       "processor_end","actor_begin","actor_end","task_scan","processor_scan","dependency_observed","wait_end"};
@@ -89,7 +89,7 @@ public:
         if(e.kind>WaitEnd)throw std::runtime_error("Invalid causal event kind");
         events<<rank<<','<<world<<','<<experts<<','<<k<<','<<w<<','<<names[e.kind]<<','<<e.begin<<','<<e.end<<','
               <<e.key<<','<<e.count<<','<<e.stride<<','<<e.block<<','<<e.thread<<','<<e.sm<<','
-              <<e.target<<','<<e.type<<','<<e.peer<<','<<e.remote<<'\n';
+              <<e.target<<','<<e.type<<','<<e.peer<<','<<e.remote<<','<<e.expert<<','<<e.tile<<','<<e.row<<'\n';
       }
     }
     probe<<"rank,ngpu,E,k,off_before_ms,on_ms,off_after_ms,mismatch_before_pct,mismatch_after_pct,mismatch_on_pct,dropped\n";

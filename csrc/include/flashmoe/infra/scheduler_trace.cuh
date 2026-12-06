@@ -14,7 +14,7 @@ enum Kind : unsigned { Publish, Discover, Assign, Observe, TaskStart, TaskEnd, W
 struct Event {
   U64 begin,end,key;
   unsigned kind,block,thread,sm,count,stride;
-  int target,type,peer,remote;
+  int target,type,peer,remote,expert,tile,row;
 };
 struct State {
   unsigned count,dropped;
@@ -33,7 +33,7 @@ __device__ __forceinline__ U64 key(const void* pointer) {
 }
 __device__ __forceinline__ void record(unsigned kind,U64 begin,U64 end,U64 task=0,
                                       unsigned count=1,unsigned stride=1,int target=-1,
-                                      int type=-1,int peer=-1,int remote=-1) {
+                                      int type=-1,int peer=-1,int remote=-1,int expert=-1,int tile=-1,int row=-1) {
   if (!active.states) return;
   if(end<begin){auto swap=begin;begin=end;end=swap;}
   const unsigned w=writer();
@@ -42,7 +42,7 @@ __device__ __forceinline__ void record(unsigned kind,U64 begin,U64 end,U64 task=
   if(s.count>=active.capacity){++s.dropped;return;}
   unsigned sm;asm volatile("mov.u32 %0, %%smid;" : "=r"(sm));
   active.events[static_cast<size_t>(w)*active.capacity+s.count++]=
-    Event{begin,end,task,kind,blockIdx.x,threadIdx.x,sm,count,stride,target,type,peer,remote};
+    Event{begin,end,task,kind,blockIdx.x,threadIdx.x,sm,count,stride,target,type,peer,remote,expert,tile,row};
 }
 struct Scan {
   unsigned category; U64 start=0,checks=0,hits=0;

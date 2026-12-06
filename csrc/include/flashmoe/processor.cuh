@@ -317,7 +317,12 @@ namespace flashmoe::processor
           static_cast<unsigned>(currentTask.getTaskType()), currentTask.tileIdx);
         LP_TASK_START();
         CS_PROC(flashmoe::causal::TaskStart,CS_NOW(),CS_NOW(),cs_current_key,1,1,blockIdx.x,
-                static_cast<int>(currentTask.getTaskType()),currentTask.pe(),currentTask.isPeerRemote());
+                static_cast<int>(currentTask.getTaskType()),currentTask.pe(),currentTask.isPeerRemote(),
+                // Global expertIdx is initialized only for Combine. GEMMs use
+                // localExpertIdx; validation replay is explicitly single-GPU.
+                currentTask.getTaskType()==TaskType::combine?currentTask.expertIdx():currentTask.localExpertIdx(),
+                currentTask.getTaskType()==TaskType::combine?currentTask.combineTileIdx():currentTask.tileIdx,
+                currentTask.getTaskType()==TaskType::combine?currentTask.tokenBatchStart():0);
         // shared -> registers
         switch (const auto task = currentTask; task.getTaskType()) {
         case TaskType::GEMM0: {
