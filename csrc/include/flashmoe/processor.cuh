@@ -19,6 +19,7 @@
 #include "tile.cuh" // cublasdx and tileGEMM
 #include "infra/tq.cuh"
 #include "infra/project_trace.cuh"
+#include "infra/processor_availability.cuh"
 
 namespace flashmoe::processor
 {
@@ -285,7 +286,6 @@ namespace flashmoe::processor
       enqueue = 0U;
     }
     __syncthreads();
-    using SQT = cuda::std::underlying_type_t<flashmoe::ReadySignal>;
     constexpr auto taskWidth = sizeof(Task) / sizeof(uint4);
     const size_t expertWeightSize = static_cast<size_t>(I) * H;
     static_assert(taskWidth > 0 && taskWidth < WARP_SIZE);
@@ -306,9 +306,10 @@ namespace flashmoe::processor
             doorbell.store(TQSZero, cuda::memory_order_relaxed);
           }
           else {
-            cuda::atomic_ref<SQT, cuda::thread_scope_device> sqd{*pA.sQ};
-            // Eagerly indicate readiness for the next task
-            sqd.store(flashmoe::ready, cuda::memory_order_relaxed);
+            // Eagerly indicate readiness for the next task. With FLASHMOE_PROCESSOR_BITMAP this
+            // sets this block's bit in the packed availability words; otherwise it stores `ready`
+            // in this block's own slot exactly as before. pA.sQ points at statusQueue + blockIdx.x.
+            availability::publish(pA.sQ - blockIdx.x, blockIdx.x);
           }
           globalInterrupt = payload.interrupt;
           // replace old payload with new one

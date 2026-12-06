@@ -22,6 +22,20 @@
 #include "infra/dq.cuh"
 #include "infra/task.cuh"
 #include "infra/tq.cuh"
+#include "infra/processor_availability.cuh"
+
+// Port of the team's scheduler experiments onto FUSE5 (all default OFF = stock FUSE5 behavior):
+//   FLASHMOE_PROCESSOR_BITMAP  packed processor-availability bitmap (Kathy, main 97707f2)
+//   FLASHMOE_HOTPAIR           count hot tasks from the two selected histogram bins only
+//                              (Alyssa, alyssa-hotpair FLASHMOE_AFFINITY_TRIAL=3)
+//   FLASHMOE_EMPTY_DISPATCH    skip schedulerLoop when no lane found tasks in an affinity window
+//                              (Alyssa, alyssa-hotpair FLASHMOE_AFFINITY_TRIAL=2)
+#ifndef FLASHMOE_HOTPAIR
+#define FLASHMOE_HOTPAIR 0
+#endif
+#ifndef FLASHMOE_EMPTY_DISPATCH
+#define FLASHMOE_EMPTY_DISPATCH 0
+#endif
 
 namespace flashmoe::scheduler
 {
@@ -113,6 +127,38 @@ namespace flashmoe::scheduler
     while (taskTally) {
       // Find processors if we are not currently aware of any
       while (!processorTally) {
+#if FLASHMOE_PROCESSOR_BITMAP
+        // Single consumer warp. Different lanes claim disjoint words. Popcount
+        // plus CUB compacts all claims into existing rQ; ffs enumerates set bits.
+        // ALL credits are retained even when only part of the batch is used.
+        const unsigned words=(processors+31)/32;
+        unsigned collected=0;
+        for(unsigned base=0;base<words;base+=schedulerCount){
+          unsigned mask=0,word=0;
+          if(base+threadIdx.x<words){
+            word=(base+threadIdx.x+gRQIdx/32)%words;
+            mask=availability::claim_word(sQ,word);
+          }
+          const unsigned count=__popc(mask);
+          unsigned prefix,total;
+          __syncwarp();
+          WarpScan(wSt).InclusiveSum(count,prefix,total);
+          prefix-=count;
+          // Word and bit ordering rotates with rQ cursor. No credit is thrown
+          // away: unconsumed credits retain FIFO position, preventing starvation.
+          const unsigned shift=gRQIdx%32;
+          unsigned rotated=shift?((mask>>shift)|(mask<<(32-shift))):mask;
+          while(rotated){
+            const unsigned bit=__ffs(rotated)-1;
+            const unsigned pid=word*32+(bit+shift)%32;
+            rQ[circularIdx(gRQIdx+prefixTaskSum+collected+prefix++,processors_v)]=pid;
+            rotated&=rotated-1;
+          }
+          collected+=total;
+          __syncwarp();
+        }
+        processorTally=collected;
+#else
         cutlass::Array<uint, processor_state_size> sQState{};
         // sweep sQ to identify ready processes
         uint lPt = 0U; // local processor tally
@@ -120,8 +166,7 @@ namespace flashmoe::scheduler
         for (int j = 0; j < sQState.size(); ++j) {
           const auto idx = j * schedulerCount + threadIdx.x;
           if (idx < processors) {
-            const auto readiness = atomicExch(sQ + (j * schedulerCount + threadIdx.x),
-                                              observed) == ready;
+            const auto readiness = availability::claim_one(sQ, idx);
             lPt += readiness;
             sQState[j] = readiness;
           }
@@ -145,6 +190,7 @@ namespace flashmoe::scheduler
           // Below ensures writes to rQ in shared memory are visible warp-wide before consumption
           __syncwarp();
         }
+#endif
       }
       // schedule tasks
       const auto tasks = cute::min(processorTally, taskTally);
@@ -291,7 +337,7 @@ namespace flashmoe::scheduler
       for (uint j = 0; j < sQState.size(); ++j) {
         if (sQState[j]) {
           const auto pid = pids[j];
-          const auto isReady = atomicExch(sQ + pid, observed) == ready;
+          const auto isReady = availability::claim_one(sQ, pid);
           sQState[j] = !isReady;
           if (isReady) {
             // interrupt processor
@@ -438,12 +484,18 @@ namespace flashmoe::scheduler
       __syncwarp();
       const unsigned slots = processorTally == 0 ? processors : processorTally;
       if (threadIdx.x == 0) {
+#if FLASHMOE_HOTPAIR
+        // chooseHotExperts returns distinct valid indices or kNoExpert: read only those two bins.
+        const unsigned hotTotal = (hot0 == kNoExpert ? 0u : affHist[hot0]) +
+                                  (hot1 == kNoExpert ? 0u : affHist[hot1]);
+#else
         unsigned hotTotal = 0u;
         for (unsigned e = 0; e < nLx; ++e) {
           if (isHotExpert(e, hot0, hot1)) {
             hotTotal += affHist[e];
           }
         }
+#endif
         const bool admitCold = hotTotal < slots;
         clampToSlots(affLaneHot, schedulerCount, admitCold ? 0xffffffffu : slots, affHotBudget);
         const unsigned coldSlots = admitCold && slots > hotTotal ? slots - hotTotal : 0u;
@@ -481,9 +533,15 @@ namespace flashmoe::scheduler
       for (int i = 0; i < kLocal; ++i) {
         lTt += tqState[i].tasks;
       }
-      schedulerLoop<processor_state_size, subCount, sL, schedCount>(
-        tqState, processors, processors_v, tilesN1, sO, dQL * gw, lTt,
-        processorTally, gRQIdx, scheduled, sQ, rQ, pDB, true);
+#if FLASHMOE_EMPTY_DISPATCH
+      // Nothing to issue in this window on any lane: skip the warp-wide scan/claim pass.
+      if (__any_sync(0xffffffffu, lTt != 0))
+#endif
+      {
+        schedulerLoop<processor_state_size, subCount, sL, schedCount>(
+          tqState, processors, processors_v, tilesN1, sO, dQL * gw, lTt,
+          processorTally, gRQIdx, scheduled, sQ, rQ, pDB, true);
+      }
 
       sticky0 = hot0;
       sticky1 = hot1;

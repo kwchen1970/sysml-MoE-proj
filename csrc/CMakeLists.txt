@@ -286,3 +286,12 @@ option(FLASHMOE_PROJECT_TRACE "Enable bounded project device recorder in testFla
 if(FLASHMOE_PROJECT_TRACE)
   target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_PROJECT_TRACE=1)
 endif()
+
+# Team experiment (yawen/fuse5-sched-port): scheduler changes from main / alyssa-hotpair, ported onto FUSE5.
+# All OFF reproduces stock FUSE5.
+foreach(feature PROCESSOR_BITMAP HOTPAIR EMPTY_DISPATCH)
+  option(FLASHMOE_${feature} "Enable ported scheduler change ${feature}" OFF)
+  if(FLASHMOE_${feature})
+    target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_${feature}=1)
+  endif()
+endforeach()
