@@ -121,3 +121,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:32,wirecomp,wirecomp9,shortput-decode-fix,PENDING,g1/g4:4096:32,wirecomp9,,,0,submitted,OOP+quiet+scaleOffset short-put vs DEDUPF5E32
 2026-12-05 20:32,wirecomp,wirecomp9,shortput-decode-fix,PENDING,g8:4096/8192/16384:32,wirecomp9,,,0,submitted,OOP+quiet+scaleOffset short-put vs DEDUPF5E32
 2026-12-05 20:32,wirecomp,wirecomp9,shortput-decode-fix,PENDING,g16:4096:32,wirecomp9,,,0,submitted,OOP+quiet+scaleOffset short-put vs DEDUPF5E32
+2026-12-05 20:45,wirecomp,wirecomp9,1a44032,62724584,g1/g4:4096:32,wirecomp9,,,0,submitted,gate (quiet-based; supersede)
+2026-12-05 20:45,wirecomp,wirecomp9,1a44032,62724585,g8,wirecomp9,,,0,submitted,quiet-based; supersede with blocking
+2026-12-05 20:45,wirecomp,wirecomp9,1a44032,62724586,g16,wirecomp9,,,0,submitted,quiet-based; supersede with blocking

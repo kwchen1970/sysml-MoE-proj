@@ -41,8 +41,8 @@ for c in $CASES; do
          }' "$log"
       if [[ "$v" == wirecomp1 ]]; then
         awk -F, -v c="$c" -v r="$r" '
-          \$1=="WIRE_BYTES" {
-            split(\$2,a,"="); split(\$3,b,"="); split(\$4,p,"="); split(\$5,f,"="); split(\$6,ratio,"=");
+          $1=="WIRE_BYTES" {
+            split($2,a,"="); split($3,b,"="); split($4,p,"="); split($5,f,"="); split($6,ratio,"=");
             n++; pb+=p[2]; fb+=f[2]; if(ratio[2]+0>mr) mr=ratio[2]+0; np+=b[2];
           }
           END {
