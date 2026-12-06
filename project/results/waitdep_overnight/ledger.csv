@@ -46,3 +46,18 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720560,g16:4096:32,retdedup,4.794,0.000,2,no_gain,0.983x vs fuse5 err=0 — proven flat/no-gain on g16
 2026-12-05 16:35,wirecomp,wirecomp3,735fb6f,62720411,g8:4096:32,fuse5,3.062,0.000,3,ok,
 2026-12-05 16:35,wirecomp,wirecomp3,735fb6f,62720411,g8:4096:32,wirecomp1,1025.017,43.472,3,fail_numerics,still broken
+2026-12-05 19:43,retdedup,retdedup6,a6dd26d,62720814,g1:4096:32,retdedup,1.363,0.000,1,ok,smoke
+2026-12-05 19:43,retdedup,retdedup6,a6dd26d,62720814,g4:4096:32,retdedup,1.543,0.000,1,ok,smoke
+2026-12-05 19:43,retdedup,retdedup6,a6dd26d,62720815,g8:4096:32,fuse5,2.924,0.000,1,ok,probe
+2026-12-05 19:43,retdedup,retdedup6,a6dd26d,62720815,g8:4096:32,retdedup,10.817,0.032,1,ok_err_slow,~3.7x vs fuse5; err bar met
+2026-12-05 19:45,wirecomp,wirecomp5d,23ec00d,62720838,g1/g4:4096:32,wirecomp5d,,,0,submitted,dispatch-only isolate gate
+2026-12-05 19:45,wirecomp,wirecomp5d,23ec00d,62720839,g8:4096:32,wirecomp5d,,,0,submitted,dispatch-only hop isolate REPS=3
+2026-12-05 19:45,wirecomp,wirecomp5d,23ec00d,62720840,g16:4096:32,wirecomp5d,,,0,submitted,dispatch-only hop isolate REPS=3
+2026-12-05 16:45,retdedup,retdedup6,6362ebb,62721091,g8:4096:32,fuse5,2.983,0.000,5,ok,
+2026-12-05 16:45,retdedup,retdedup6,6362ebb,62721091,g8:4096:32,retdedup,8.509,0.036,5,ok_no_speedup,~2.85x slower BATCH=8; per-rep lat=[8.4732, 8.5428, 8.5383, 8.4557, 8.5091] err=[0.035, 0.033, 0.034, 0.033, 0.036]
+2026-12-05 16:46,retdedup,retdedup6,6362ebb,62721091,g8:8192:32,fuse5,6.032,0.000,5,ok,
+2026-12-05 16:46,retdedup,retdedup6,6362ebb,62721091,g8:8192:32,retdedup,19.085,0.035,5,ok_no_speedup,~3.16x slower; per-rep lat=[19.0434, 19.0846, 19.2767, 19.1896, 19.046] err=[0.035, 0.033, 0.035, 0.032, 0.009]
+2026-12-05 16:47,retdedup,retdedup6,6362ebb,62721091,g8:16384:32,fuse5,12.141,0.000,5,ok,
+2026-12-05 16:47,retdedup,retdedup6,6362ebb,62721091,g8:16384:32,retdedup,39.741,0.036,5,ok_no_speedup,~3.27x slower; per-rep lat=[39.7461, 39.8735, 39.7312, 39.7407, 39.587] err=[0.036, 0.029, 0.034, 0.034, 0.029]
+2026-12-05 16:45,retdedup,retdedup6,6362ebb,62721094,g16:4096:32,fuse5,4.952,0.000,5,ok,
+2026-12-05 16:45,retdedup,retdedup6,6362ebb,62721094,g16:4096:32,retdedup,7.436,0.026,5,ok_no_speedup,~1.50x slower; per-rep lat=[7.4676, 7.441, 7.3127, 7.2701, 7.4365] err=[0.025, 0.025, 0.023, 0.021, 0.026]
