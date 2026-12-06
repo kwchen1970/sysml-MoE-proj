@@ -355,7 +355,7 @@ namespace flashmoe::subscriber
       const auto laneId = args.tIdx % WARP_SIZE;
       const auto warpId = args.tIdx / WARP_SIZE;
       const bool f8Delay = args.f8.enabled && args.f8.mode >= 1 && topo == Topology::NVLINK_ONLY
-        && args.world > 1 && args.world <= 4;
+        && args.world > 1 && args.world <= 4 && args.E >= fuse8::MIN_E;
       for (int i = 0; i < stageLength; ++i) {
         // note we do not need to check sense bits here because it is guaranteed that
         // every mailbox covered here will always be updated per epoch by every process in the world.
@@ -863,7 +863,7 @@ namespace flashmoe::subscriber
 
     const auto laneId = args.tIdx % WARP_SIZE;
     const bool f8Delay = args.f8.enabled && args.f8.mode >= 1 && topo == Topology::NVLINK_ONLY
-      && args.world > 1 && args.world <= 4;
+      && args.world > 1 && args.world <= 4 && args.E >= fuse8::MIN_E;
     uint interrupt = 0;
     if (laneId == 0) {
       cuda::atomic_ref<uint, cuda::thread_scope_block> inr{*args.interrupt};

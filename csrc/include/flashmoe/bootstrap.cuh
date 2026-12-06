@@ -415,8 +415,10 @@ namespace flashmoe {
     {
       const char* f8Env = std::getenv("FLASHMOE_F8");
       const int mode = f8Env ? std::atoi(f8Env) : 0;
-      // Phase A/B only on single-node NVLink worlds (world <= 4).
-      if (mode > 0 && args.topo == Topology::NVLINK_ONLY && args.epWorld > 1 && args.epWorld <= 4) {
+      // Phase A/B only on single-node NVLink worlds (world <= 4) and E >= MIN_E
+      // so g1/E32 stay on the stock path (measured flat-to-slight regression).
+      if (mode > 0 && args.topo == Topology::NVLINK_ONLY && args.epWorld > 1 && args.epWorld <= 4
+          && args.numExperts >= fuse8::MIN_E) {
         f8p.mode = static_cast<uint16_t>(mode > 2 ? 2 : mode);
         f8p.enabled = 1;
         const auto nLx = args.numLocalExperts;
