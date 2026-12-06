@@ -287,11 +287,14 @@ if(FLASHMOE_PROJECT_TRACE)
   target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_PROJECT_TRACE=1)
 endif()
 
-# Inter-node dispatch/return INT8 wire compression (cast at put/get boundaries).
-# Default ON on cursor/wire-compression-*; pass -DFLASHMOE_WIRE_COMPRESS=OFF to disable.
-# Hop isolates: -DFLASHMOE_WIRE_COMPRESS_DISPATCH=OFF or _RETURN=OFF (cmake BOOL).
-option(FLASHMOE_WIRE_COMPRESS "Quantize MIXED remote payloads to INT8+per-row scale on the wire" ON)
-option(FLASHMOE_WIRE_COMPRESS_DISPATCH "Wire-compress dispatch (tokens → expert) hop" ON)
+# Inter-node INT8 wire compression (cast at put/get boundaries).
+# Default: RETURN hop ON, DISPATCH OFF. g8 A/B (62721115/17 @ 23ec00d):
+#   DISPATCH-only → ~2.9% err + ~890 ms (serial dequant of EC×H slabs).
+#   RETURN-only   → err=0 and ~2.62 ms vs FUSE5 ~3.02 ms on g8 S4096.
+# Full master ON still fails: short payload puts on Slingshot corrupted; full
+# bf16-sized puts + DISPATCH INT8 miss the ≤0.25 error gate.
+option(FLASHMOE_WIRE_COMPRESS "Enable wire-compress scaffolding (per-hop gates below)" ON)
+option(FLASHMOE_WIRE_COMPRESS_DISPATCH "Wire-compress dispatch (tokens → expert) hop" OFF)
 option(FLASHMOE_WIRE_COMPRESS_RETURN "Wire-compress return (expert → home) hop" ON)
 if(FLASHMOE_WIRE_COMPRESS)
   target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_WIRE_COMPRESS=1)
