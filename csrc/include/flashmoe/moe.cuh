@@ -14,6 +14,8 @@
 #include "processor.cuh"
 #include "os.cuh"
 
+#include <stdexcept>
+
 namespace flashmoe {
   __device__ __host__ constexpr int MAX_DISPATCH_BLOCKS = 128;
 }
@@ -118,7 +120,7 @@ namespace flashmoe::moe
       const int* const& expert_counts, cuda::std::byte* const& moe_out,
       const size_t& s, const size_t& h, const size_t& i, const size_t& e, const size_t& ec,
       const int& arch, const MLPMatmulType& m, const int& bM, const float& swishAlpha, const float& swishBeta,
-      const bool check = true)
+      const bool check = true, cuda::std::byte* const moe_out_b = nullptr)
       : tokens(tokens),
         expertUpWeights(expert_up_weights),
         expertUpVWeights(expert_up_v_weights),
@@ -133,7 +135,8 @@ namespace flashmoe::moe
         E(static_cast<uint>(e)),
         EC(static_cast<uint>(ec)),
         flagColStride(cute::ceil_div(EC, bM) * E),
-        swishAlpha(swishAlpha), swishBeta(swishBeta) {
+        swishAlpha(swishAlpha), swishBeta(swishBeta),
+        moeOutB(moe_out_b) {
       if (check) {
         const auto supports32 = arch >= 1000;
         checkAlignment(tokens, supports32);
@@ -167,12 +170,14 @@ namespace flashmoe::moe
     const uint flagColStride; // ceil(EC / bM) * E
     const float swishAlpha = 1.f;
     const float swishBeta = 1.f;
+    cuda::std::byte* const moeOutB = nullptr; // second microbatch output; unused unless Pipe2
   };
 
   template <
     typename Config,
     Activation a,
-    Topology topo
+    Topology topo,
+    bool Pipe2 = false
   >
   // EPI47: bounds=1. Dispatch CTA share 75%→62.5% (5/8). Abandon EPI46 pS1=2 rematch.
   // ≠ warp-TPS / launch_bounds / dyn TPS / pS1=2 / EPI38 dispatch50 / PreferL1 / pS0=1.
@@ -209,9 +214,9 @@ namespace flashmoe::moe
       // call OS
       constexpr auto subscriberCount = threads - scheduler::SCHEDULER_COUNT;
       static_assert(subscriberCount > 0 && subscriberCount % WARP_SIZE == 0);
-      os::start<topo, subscriberCount, threads, bM, Config::PSS::value, DataType>(flashWorkspace,
+      os::start<topo, subscriberCount, threads, bM, Config::PSS::value, DataType, Pipe2>(flashWorkspace,
         kArgs.expertCounts, symHeap, ctx, kArgs.EC,kArgs.I / bN0, kArgs.H / bN1, dispatchBlocks,
-        kArgs.E, kArgs.I, processors);
+        kArgs.E, kArgs.I, processors, Pipe2 ? ctx.pipe : nullptr);
       FLASHMOE_TRACE_FINISH();
       return;
     }
@@ -219,6 +224,25 @@ namespace flashmoe::moe
     if (topo == Topology::MIXED && blockIdx.x >= processors) {
       dedup::forwardRole<threads, bM>(ctx.dd, symHeap, ctx.pel, ctx.epRank, ctx.nLx, kArgs.H,
         roundEC, processors, stateNumber);
+      if constexpr (Pipe2) {
+        if (ctx.pipe != nullptr && ctx.pipe->dd.enabled) {
+          if (!threadIdx.x) {
+            uint spins = 0;
+            cuda::atomic_ref<uint, cuda::thread_scope_device> ph{ctx.pipe->phase};
+            while (ph.load(cuda::memory_order_acquire) == 0u) {
+              if (++spins > 2000000000u) {
+                printf("pipe2: forwarder missed batch1\n");
+                __trap();
+              }
+            }
+          }
+          __syncthreads();
+          const Heap heapB{ctx.pipe->symHeap, static_cast<uint>(ctx.nLx), static_cast<uint>(roundEC),
+                           ctx.pipe->H, sizeof(DataType)};
+          dedup::forwardRole<threads, bM>(ctx.pipe->dd, heapB, ctx.pipe->pel, ctx.epRank, ctx.nLx, kArgs.H,
+            roundEC, processors, stateNumber);
+        }
+      }
       if (!threadIdx.x) {
         ctx.stateNumbers[blockIdx.x] = sbs::next(stateNumber);
       }
@@ -230,6 +254,12 @@ namespace flashmoe::moe
       dispatch<topo, Config::Threads::value, bM, bN0>(kArgs.H, kArgs.E, symHeap, kArgs.EC, roundEC,
         ctx.epRank, ctx.world, superBlockSize, dispatchBlocks, tokens, ctx.signals, kArgs.expertCounts,
         ctx.tokenIndices, ctx.dispatchSync, ctx.pel, flashWorkspace, stateNumber, ctx.dd);
+      if constexpr (Pipe2) {
+        __syncthreads();
+        if (!threadIdx.x && ctx.pipe != nullptr) {
+          atomicAdd(&ctx.pipe->dispatch0, 1u);
+        }
+      }
     }
     const auto pA = processor::ProcessorArgs{
       ctx.statusQueue + blockIdx.x,
@@ -259,14 +289,15 @@ namespace flashmoe::moe
     const auto* __restrict__ biasDown = reinterpret_cast<const DataType*>(kArgs.biasDown);
     auto* __restrict__ moeOut = reinterpret_cast<DataType*>(kArgs.moeOut);
     // processor
-    processor::start<Config::MT::value, topo, threads, Config::CM::value, TileGEMM0, TileGEMM1, GEMM0Act>
+    processor::start<Config::MT::value, topo, threads, Config::CM::value, TileGEMM0, TileGEMM1, GEMM0Act, DataType, decltype(producerBM), Pipe2>
     (flashWorkspace, kArgs.S, kArgs.H, kArgs.I, roundEC, kArgs.flagColStride, tilesN0, tilesN1,
       expertUp, expertUpV,  biasUp, biasUpV,
       static_cast<AccumType>(kArgs.swishAlpha), static_cast<AccumType>(kArgs.swishBeta),
       expertDown, biasDown, ctx.tokenIndices, moeOut,
       reinterpret_cast<DataType*>(ctx.scratchOut), producerBM,
       ctx.consumerCombineBitMap, static_cast<uint>(kArgs.E), static_cast<uint>(ecTilesM),
-      static_cast<uint>(ctx.world), stateNumber, symHeap, pA);
+      static_cast<uint>(ctx.world), stateNumber, symHeap, pA,
+      Pipe2 ? ctx.pipe : nullptr, static_cast<uint>(dispatchBlocks), static_cast<uint>(superBlockSize));
     __syncthreads();
     if (!threadIdx.x) {
       // for the next epoch
@@ -297,30 +328,65 @@ namespace flashmoe::moe
   template <
     typename Config,
     Topology topo,
-    Activation a
+    Activation a,
+    bool Pipe2 = false
   >
   __host__ __forceinline__
   void forwardHost(const KernelArgs& kArgs, const Context& ctx, cudaStream_t stream) {
+    if constexpr (Pipe2) {
+      if (ctx.pipe == nullptr || kArgs.moeOutB == nullptr) {
+        throw std::runtime_error("BT_PIPE2 forward requested but the context has no second batch");
+      }
+      cudaMemsetAsync(ctx.pipe, 0, PipeState::COUNTER_BYTES, stream);
+    }
     if constexpr (Config::CM::value == CombineMode::plural || Config::CM::value == CombineMode::pair) {
       cudaMemsetAsync(kArgs.moeOut, 0, sizeof(typename Config::DType) * kArgs.S * static_cast<size_t>(kArgs.H), stream);
+      if constexpr (Pipe2) {
+        cudaMemsetAsync(kArgs.moeOutB, 0, sizeof(typename Config::DType) * kArgs.S * static_cast<size_t>(kArgs.H), stream);
+      }
     }
     if constexpr (Config::CM::value == CombineMode::pair) {
       cudaMemsetAsync(ctx.scratchOut, 0, sizeof(typename Config::DType) * kArgs.S * static_cast<size_t>(kArgs.H), stream);
+      if constexpr (Pipe2) {
+        cudaMemsetAsync(ctx.scratchOutB, 0, sizeof(typename Config::DType) * kArgs.S * static_cast<size_t>(kArgs.H), stream);
+      }
     }
     if constexpr (topo == Topology::MIXED) {
       if (ctx.dd.enabled) {
         const auto bM = cute::get<0>(typename Config::G0TS{});
         const int roundEC = cute::ceil_div(ctx.EC, static_cast<uint>(bM)) * bM;
         dedup::buildMaps(ctx.tokenIndices, kArgs.expertCounts, ctx.dd, ctx.E, ctx.EC, roundEC, stream);
+        if constexpr (Pipe2) {
+          dedup::buildMaps(ctx.tokenIndicesB, ctx.expertCountsB, ctx.ddB, ctx.E, ctx.EC, roundEC, stream);
+        }
       }
     }
-    forward<Config, a, topo><<<ctx.blocks, Config::Threads::value, ctx.smemSize, stream>>>(kArgs, ctx);
+    auto smem = ctx.smemSize;
+    if constexpr (Pipe2) {
+      constexpr int threads = Config::Threads::value;
+      constexpr int bM = cute::get<0>(typename Config::G0TS{});
+      constexpr int bN1 = cute::get<1>(typename Config::G1TS{});
+      const auto osBytes = os::getSharedSize<threads, bM>(ctx.world, ctx.nLx, ctx.E, ctx.EC,
+        kArgs.H / bN1, 2);
+      if (osBytes > smem) {
+        smem = static_cast<uint>(osBytes);
+      }
+    }
+    if constexpr (Pipe2) {
+      cudaFuncSetAttribute(forward<Config, a, topo, true>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                           static_cast<int>(smem));
+    }
+    forward<Config, a, topo, Pipe2><<<ctx.blocks, Config::Threads::value, smem, stream>>>(kArgs, ctx);
     if constexpr (Config::CM::value == CombineMode::pair) {
       using DT = typename Config::DType;
       constexpr int vw = 16 / sizeof(DT);
       const size_t nVec = (static_cast<size_t>(kArgs.S) * kArgs.H) / vw;
       pairReduce<DT><<<static_cast<uint>((nVec + 255) / 256), 256, 0, stream>>>(
         reinterpret_cast<DT*>(kArgs.moeOut), reinterpret_cast<const DT*>(ctx.scratchOut), nVec);
+      if constexpr (Pipe2) {
+        pairReduce<DT><<<static_cast<uint>((nVec + 255) / 256), 256, 0, stream>>>(
+          reinterpret_cast<DT*>(kArgs.moeOutB), reinterpret_cast<const DT*>(ctx.scratchOutB), nVec);
+      }
     }
   }
 }

@@ -22,7 +22,7 @@ namespace flashmoe::os
   template<int threads, int bM>
   __host__ __forceinline__
   constexpr auto getSharedSize(const uint& world, const uint& nLx,
-    const uint& E, const uint& EC, const uint& tilesN1) {
+    const uint& E, const uint& EC, const uint& tilesN1, const int qScale = 1) {
     static_assert(threads >= WARP_SIZE * 2);
     constexpr auto subscriberCount = threads - WARP_SIZE;
     constexpr auto sNW = subscriberCount / WARP_SIZE;
@@ -32,7 +32,7 @@ namespace flashmoe::os
     const auto ecSignalCount = ecTilesM * tilesN1;
     const auto ssfC = E * ecSignalCount;
 
-    const auto gtQCl = world * nLx * ecTilesM;
+    const auto gtQCl = world * nLx * ecTilesM * static_cast<uint>(qScale < 1 ? 1 : qScale);
     const auto sBz = nSI<WARP_SIZE>(gtQCl);
 
     size_t bytes = 0;
@@ -56,6 +56,20 @@ namespace flashmoe::os
     bytes += sizeof(uint) * (subscriberCount / WARP_SIZE);
     bytes += sizeof(uint);
     bytes += sizeof(int) * E;
+    if (qScale > 1) {
+      const auto rem = bytes % SMEM_BANKS_TOTAL_BYTE_WIDTH;
+      if (rem) {
+        bytes += SMEM_BANKS_TOTAL_BYTE_WIDTH - rem;
+      }
+      const auto fSbSL = cuda::round_up(nSI<sNW>(nLx * world),
+        static_cast<uint>(SMEM_BANKS_TOTAL_BYTE_WIDTH / sizeof(BitSet)));
+      const auto bScL = nSI<subscriberCount>(ssfC);
+      const auto bSSI = fSbSL + bScL;
+      bytes += rTCL<PLI>(world);
+      bytes += rTCL<BitSet>(bSSI);
+      bytes += rTCL<BitSet>(bScL);
+      bytes += rTCL<uint>(world);
+    }
     return bytes;
   }
   template <
@@ -64,7 +78,8 @@ namespace flashmoe::os
     int threads,
     int bM,
     int pss,
-    typename ElementC
+    typename ElementC,
+    bool Pipe2 = false
   >
   __device__ __forceinline__
   void start(cuda::std::byte* __restrict__ const& workspace, const int* __restrict__ expertCounts,
@@ -73,7 +88,8 @@ namespace flashmoe::os
              const int& tilesN0, const int& tilesN1,
              const int& dispatchBlocks,
              const int& E, const int& I,
-             const uint& processors) {
+             const uint& processors,
+             PipeState* const pipe = nullptr) {
     const auto stateNumber = ctx.stateNumbers[blockIdx.x];
     // assert(processors >= dispatchBlocks)
     const auto ecTilesM = cute::ceil_div(EC, bM);
@@ -84,7 +100,11 @@ namespace flashmoe::os
     constexpr auto sNW = subscriberCount / WARP_SIZE;
     static_assert(subscriberCount % WARP_SIZE == 0 && sNW >= 1);
 
-    const auto gtQCl = ctx.world * ctx.nLx * ecTilesM;
+    const auto gtQBase = ctx.world * ctx.nLx * ecTilesM;
+    auto gtQCl = gtQBase;
+    if constexpr (Pipe2) {
+      gtQCl *= 2;
+    }
     const auto sBz = nSI<WARP_SIZE>(gtQCl);
 
     // subscriber shared memory allocation
@@ -126,6 +146,24 @@ namespace flashmoe::os
     auto* __restrict__ taskBound = reinterpret_cast<uint*>(workspace + offset);
     offset += sizeof(uint);
     auto* __restrict__ scratch = reinterpret_cast<uint*>(workspace + offset); // [E]
+    PLI* pLB = nullptr;
+    BitSet* visitedB = nullptr;
+    BitSet* senseB = nullptr;
+    uint* statusB = nullptr;
+    if constexpr (Pipe2) {
+      size_t pOff = offset + sizeof(int) * static_cast<size_t>(E);
+      const auto rem = pOff % SMEM_BANKS_TOTAL_BYTE_WIDTH;
+      if (rem) {
+        pOff += SMEM_BANKS_TOTAL_BYTE_WIDTH - rem;
+      }
+      pLB = reinterpret_cast<PLI*>(workspace + pOff);
+      pOff += rTCL<PLI>(world);
+      visitedB = reinterpret_cast<BitSet*>(workspace + pOff);
+      pOff += rTCL<BitSet>(bSSI);
+      senseB = reinterpret_cast<BitSet*>(workspace + pOff);
+      pOff += rTCL<BitSet>(bScL);
+      statusB = reinterpret_cast<uint*>(workspace + pOff);
+    }
 
     const auto* __restrict__ geL = ctx.eli;
     const auto* __restrict__ gpL = ctx.pli;
@@ -200,6 +238,54 @@ namespace flashmoe::os
         vs[i] = bitset;
       }
     }
+    if constexpr (Pipe2) {
+      if (pipe == nullptr) {
+        printf("pipe2: null pipe\n");
+        __trap();
+      }
+      for (uint i = threadIdx.x; i < xfSbSL; i += threads) {
+        visitedB[i] = BitSet{0U};
+      }
+      for (uint i = threadIdx.x; i < world; i += threads) {
+        pLB[i] = gpL[i];
+        statusB[i] = 0U;
+      }
+      for (uint i = threadIdx.x; i < bScL; i += threads) {
+        senseB[i] = pipe->consumerBM[i];
+      }
+      if (threadIdx.x < subscriberCount) {
+        const auto nRows = ecTilesM * E;
+        auto* __restrict__ vs = visitedB + fSbSL;
+        for (uint i = threadIdx.x; i < bScL; i += subscriberCount) {
+          const auto slot = i / subscriberCount;
+          const uint prefix = slot * subscriberCount * sizeof(BitSet) * 8;
+          auto bitset = vs[i];
+          for (int j = 0; j < sizeof(BitSet) * 8; ++j) {
+            const auto flagIdx = (prefix + threadIdx.x) + (j * subscriberCount);
+            if (flagIdx >= ecSignalCount * E) {
+              break;
+            }
+            if (fuseCombine) {
+              bitset.set(j);
+              continue;
+            }
+            const auto expertIdx = (flagIdx % nRows) / ecTilesM;
+            const bool isRemote = eL[expertIdx].isRemote;
+            const auto tileRowIdx = (flagIdx % nRows) % ecTilesM;
+            const auto tileColIdx = flagIdx / nRows;
+            const auto expertCount = cute::min(pipe->expertCounts[expertIdx], EC);
+            const auto actualTiles = cute::ceil_div(expertCount, bM);
+            if ((isRemote && tileColIdx > 0) || tileRowIdx >= actualTiles) {
+              bitset.set(j);
+            }
+            else {
+              bitset.clear(j);
+            }
+          }
+          vs[i] = bitset;
+        }
+      }
+    }
     __syncthreads();
     // Pre-populate rQ under the assumption that all processors are initially ready at kernel start-up
     // However, some processors are currently specialized for packet dispatch, while others are idle.
@@ -244,23 +330,49 @@ namespace flashmoe::os
     // build arguments for scheduler and subscriber
     if (threadIdx.x / WARP_SIZE == 0) {
       // scheduler
-      const auto sO = subscriberTQLength<subscriberCount, WARP_SIZE>(ctx.world,
+      auto sO = subscriberTQLength<subscriberCount, WARP_SIZE>(ctx.world,
         ctx.nLx, ecTilesM, E, tilesN0, tilesN1);
+      // Queue storage is doubled for the whole process when a second batch is allocated.
+      if (ctx.pipe != nullptr) {
+        sO *= 2;
+      }
       auto* __restrict__ gtQHeads = ctx.gTqHeads;
       auto* __restrict__ sQ = ctx.statusQueue;
       auto* pDB = ctx.tqs;
-      scheduler::start<subscriberCount, pss>(interruptScratch, schedulerBitSet, processors, ctx.processors_v, tilesN1,
-      sO, gtQCl, interrupt, tQHeads, gtQHeads, taskBound, rQ, sQ, pDB, ctx.tQ,
-      static_cast<uint>(ctx.nLx), static_cast<uint>(ecTilesM));
+      if constexpr (Pipe2) {
+        scheduler::start<subscriberCount, pss, true>(interruptScratch, schedulerBitSet, processors, ctx.processors_v, tilesN1,
+        sO, gtQCl, interrupt, tQHeads, gtQHeads, taskBound, rQ, sQ, pDB, nullptr,
+        static_cast<uint>(ctx.nLx), static_cast<uint>(ecTilesM), pipe,
+        static_cast<uint>(dispatchBlocks), static_cast<uint>(subscriberCount / WARP_SIZE));
+      }
+      else {
+        scheduler::start<subscriberCount, pss, false>(interruptScratch, schedulerBitSet, processors, ctx.processors_v, tilesN1,
+        sO, gtQCl, interrupt, tQHeads, gtQHeads, taskBound, rQ, sQ, pDB, ctx.tQ,
+        static_cast<uint>(ctx.nLx), static_cast<uint>(ecTilesM));
+      }
     }
     else {
       const auto tIdx = threadIdx.x - WARP_SIZE;
       subscriber::Args args{
         ctx.signals, ctx.tQ, ctx.GEMM0Staging, senseBitset, subVisitedSet, interrupt, tQHeads,
         pL, lX, eL, status, taskBound, ctx.world, ctx.nLx, static_cast<uint>(ctx.nLx * ctx.world),
-        ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber
+        ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber,
+        0, 0, pipe
       };
-      subscriber::start<topo, subscriberCount, bM, ElementC>(symHeap, args, fSbSL);
+      if constexpr (Pipe2) {
+        subscriber::Args argsB{
+          pipe->signals, ctx.tQ, pipe->gemm0Staging, senseB, visitedB, interrupt, tQHeads,
+          pLB, lX, eL, statusB, taskBound, ctx.world, ctx.nLx, static_cast<uint>(ctx.nLx * ctx.world),
+          ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber,
+          1, gtQBase, pipe
+        };
+        const Heap heapB{pipe->symHeap, static_cast<uint>(ctx.nLx), static_cast<uint>(ecTilesM * bM),
+                         pipe->H, pipe->elementBytes};
+        subscriber::start<topo, subscriberCount, bM, ElementC, true>(symHeap, args, fSbSL, &argsB, &heapB);
+      }
+      else {
+        subscriber::start<topo, subscriberCount, bM, ElementC, false>(symHeap, args, fSbSL);
+      }
     }
     __syncthreads();
     // ARCH5/6 1-GPU NVLINK: GEMM1 CTAs flip sense in ctx.consumerCombineBitMap;
@@ -268,6 +380,9 @@ namespace flashmoe::os
     if (!fuseCombine) {
       for (uint i = threadIdx.x; i < bScL; i += threads) {
         ctx.consumerCombineBitMap[i] = senseBitset[i];
+        if constexpr (Pipe2) {
+          pipe->consumerBM[i] = senseB[i];
+        }
       }
     }
     if (!threadIdx.x) {

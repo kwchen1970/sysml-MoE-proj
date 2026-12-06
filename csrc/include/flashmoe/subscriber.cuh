@@ -15,6 +15,7 @@
 #include "infra/bitset.cuh"
 #include "infra/dq.cuh"
 #include "infra/heap.cuh"
+#include "infra/pipe.cuh"
 #include "infra/signal.cuh"
 #include "infra/structures.cuh"
 #include "infra/task.cuh"
@@ -47,6 +48,9 @@ namespace flashmoe::subscriber
     const uint ecSignalCount;
     const uint16_t tIdx;
     const uint8_t stateNumber;
+    const uint8_t batch;
+    const uint syncBase;
+    PipeState* const pipe;
 
     __device__ __forceinline__
     Args(uint64_t* const& _signals, Task* const& tq,
@@ -65,7 +69,8 @@ namespace flashmoe::subscriber
          const int& epRank_, const uint& roundEC_, const int& experts_,
          const int& ffn_i_size,
          const uint& tid_, const int& tilesN0_, const int& tilesN1_, const int& eCTilesM_,
-         const uint16_t& sNo) :
+         const uint16_t& sNo, const uint8_t batch_ = 0, const uint syncBase_ = 0,
+         PipeState* const pipe_ = nullptr) :
       flags(_signals),
       tQ(tq + tid_),
       GEMM0Staging(gemm0Staging),
@@ -85,7 +90,10 @@ namespace flashmoe::subscriber
       E(experts_), I(ffn_i_size),
       tilesN0(tilesN0_), tilesN1(tilesN1_), ecTilesM(eCTilesM_), ecSignalCount(ecTilesM * tilesN1),
       tIdx(tid_),
-      stateNumber(sNo) {
+      stateNumber(sNo),
+      batch(batch_),
+      syncBase(syncBase_),
+      pipe(pipe_) {
     }
   };
 
@@ -140,7 +148,7 @@ namespace flashmoe::subscriber
       for (int i = 0; i < fS; ++i) {
         const auto tileIdx = laneId + i * WARP_SIZE;
         const auto rowIdx = tileIdx / args.tilesN0;
-        const auto syncIdx = sO + rowIdx;
+        const auto syncIdx = sO + rowIdx + args.syncBase;
         ingredients.tileSize = bM;
         args.tQ[DQ::next<DQType::stride, subscriberCount>(qIdx, i)] = Task{
           ingredients, packet, taskResults, rcData, flags + rowIdx, syncIdx, tileIdx
@@ -151,7 +159,7 @@ namespace flashmoe::subscriber
       if (const auto residue = routedTokens - fTilesM * bM; residue) {
         for (uint j = 0; j < lS; j++) {
           const auto tileIdx = fTilesM * args.tilesN0 + laneId + j * WARP_SIZE;
-          const auto syncIdx = sO + fTilesM;
+          const auto syncIdx = sO + fTilesM + args.syncBase;
           ingredients.tileSize = static_cast<uint16_t>(residue);
           args.tQ[DQ::next<DQType::stride, subscriberCount>(qIdx, fS + j)] = Task{
             ingredients, packet, taskResults, rcData, flags + fTilesM, syncIdx, tileIdx
@@ -163,6 +171,7 @@ namespace flashmoe::subscriber
         lTQHead += tSlice;
         cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
         cuda::std::ignore = tqh.fetch_add(tSlice, cuda::memory_order_release);
+        pipeNotePublished(args.pipe, tSlice);
       }
     }
   };
@@ -181,6 +190,7 @@ namespace flashmoe::subscriber
       cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
       // notifies scheduler of work
       cuda::std::ignore = tqh.fetch_add(1, cuda::memory_order_release);
+      pipeNotePublished(args.pipe, 1u);
     }
   };
 
@@ -197,6 +207,7 @@ namespace flashmoe::subscriber
       lTQHead += args.tilesN1;
       cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
       cuda::std::ignore = tqh.fetch_add(args.tilesN1, cuda::memory_order_release);
+      pipeNotePublished(args.pipe, args.tilesN1);
     }
   };
 
@@ -341,7 +352,7 @@ namespace flashmoe::subscriber
             // col-major indexing
             auto* nFlags = args.flags + args.gfSfC + lXI.expertIndex * args.ecTilesM;
             // frd
-            ingredients.isPeerRemote = 1;
+            ingredients.isPeerRemote = packPeerRemote(1, args.batch);
             fRd(args, symHeap, symHeap.sHeap, ingredients, nFlags, packet,
                 sigPayload.routedTokens, peerIdx, laneId, ltQHead);
           }
@@ -349,7 +360,7 @@ namespace flashmoe::subscriber
             // col-major indexing
             auto* nFlags = pLI.remoteSFlags + args.gfSfC + lXI.expertIndex * args.ecTilesM;
             // fpd
-            ingredients.isPeerRemote = 0;
+            ingredients.isPeerRemote = packPeerRemote(0, args.batch);
             fPd(args, symHeap, pLI.remoteSHeap, ingredients, nFlags, packet,
                 sigPayload.routedTokens, peerIdx, laneId, ltQHead);
           }
@@ -412,7 +423,7 @@ namespace flashmoe::subscriber
                 ingredients.peerIdx = lookup.epRank;
                 ingredients.tileSize = sigPayload.tokensM;
                 ingredients.taskType = TaskType::combine;
-                ingredients.isPeerRemote = 1;
+                ingredients.isPeerRemote = packPeerRemote(1, args.batch);
                 lRd(args, ingredients, ltQHead);
               }
             }
@@ -438,7 +449,7 @@ namespace flashmoe::subscriber
                 ingredients.tileSize = sigPayload.tokensM;
                 ingredients.stash = flagIdx / nRows; // combine tileIdx
                 ingredients.taskType = TaskType::combine;
-                ingredients.isPeerRemote = 0;
+                ingredients.isPeerRemote = packPeerRemote(0, args.batch);
                 lPd(args, ingredients, ltQHead);
               }
             }
@@ -482,7 +493,7 @@ namespace flashmoe::subscriber
                 ingredients.peerIdx = lookup.epRank;
                 ingredients.tileSize = sigPayload.tokensM;
                 ingredients.taskType = TaskType::combine;
-                ingredients.isPeerRemote = 1;
+                ingredients.isPeerRemote = packPeerRemote(1, args.batch);
                 lRd(args, ingredients, ltQHead);
               }
             }
@@ -507,7 +518,7 @@ namespace flashmoe::subscriber
                 ingredients.tileSize = sigPayload.tokensM;
                 ingredients.stash = flagIdx / nRows;
                 ingredients.taskType = TaskType::combine;
-                ingredients.isPeerRemote = 0;
+                ingredients.isPeerRemote = packPeerRemote(0, args.batch);
                 lPd(args, ingredients, ltQHead);
               }
             }
@@ -563,7 +574,7 @@ namespace flashmoe::subscriber
               ingredients.tileSize = sigPayload.tokensM;
               ingredients.stash = flagIdx / nRows;
               ingredients.taskType = TaskType::combine;
-              ingredients.isPeerRemote = 0;
+              ingredients.isPeerRemote = packPeerRemote(0, args.batch);
               lPd(args, ingredients, ltQHead);
             }
           }
@@ -601,7 +612,7 @@ namespace flashmoe::subscriber
               ingredients.tileSize = sigPayload.tokensM;
               ingredients.stash = flagIdx / nRows; // combine tile idx
               ingredients.taskType = TaskType::combine;
-              ingredients.isPeerRemote = 0;
+              ingredients.isPeerRemote = packPeerRemote(0, args.batch);
               lPd(args, ingredients, ltQHead);
             }
           }
@@ -617,11 +628,13 @@ namespace flashmoe::subscriber
     Topology topo,
     unsigned int subscriberCount,
     int bM,
-    typename Element
+    typename Element,
+    bool Pipe2 = false
   >
     requires(subscriberCount % WARP_SIZE == 0)
   __device__ __forceinline__
-  void start(const Heap& symHeap, const Args& args, const uint& firstStageBitSetLength) {
+  void start(const Heap& symHeap, const Args& args, const uint& firstStageBitSetLength,
+             const Args* const argsB = nullptr, const Heap* const heapB = nullptr) {
     uint ltQHead = 0; // local tQ Head
 
     // first stage
@@ -643,6 +656,18 @@ namespace flashmoe::subscriber
       interrupt = inr.load(cuda::memory_order_relaxed);
     }
     interrupt = __shfl_sync(0xffffffff, interrupt, 0);
+    bool stage0Reported = false;
+    if constexpr (Pipe2) {
+      if (fSp == 0 && laneId == 0 && args.pipe != nullptr) {
+        atomicAdd(&args.pipe->stage0, 1u);
+        stage0Reported = true;
+      }
+      stage0Reported = __shfl_sync(0xffffffff, static_cast<uint>(stage0Reported), 0);
+    }
+    uint fSpB = 0;
+    if constexpr (Pipe2) {
+      fSpB = fSl;
+    }
     while (!interrupt) {
       auto* __restrict__ flags = args.flags;
       // sweep through flags by stages
@@ -652,6 +677,30 @@ namespace flashmoe::subscriber
       }
       flags += args.gfSfC;
       finalSubscriber(args, args.visitedSet + firstStageBitSetLength, flags, ltQHead, ssL);
+      if constexpr (Pipe2) {
+        if (!stage0Reported && fSp == 0) {
+          if (laneId == 0 && args.pipe != nullptr) {
+            atomicAdd(&args.pipe->stage0, 1u);
+          }
+          stage0Reported = true;
+        }
+        if (argsB != nullptr && heapB != nullptr && args.pipe != nullptr) {
+          uint phase = 0;
+          if (laneId == 0) {
+            cuda::atomic_ref<uint, cuda::thread_scope_device> ph{args.pipe->phase};
+            phase = ph.load(cuda::memory_order_acquire);
+          }
+          phase = __shfl_sync(0xffffffff, phase, 0);
+          if (phase != 0) {
+            auto* flagsB = argsB->flags;
+            if (fSpB) {
+              initialSubscriber(*heapB, *argsB, flagsB, argsB->visitedSet, fSl, fSpB, ltQHead);
+            }
+            flagsB += argsB->gfSfC;
+            finalSubscriber(*argsB, argsB->visitedSet + firstStageBitSetLength, flagsB, ltQHead, ssL);
+          }
+        }
+      }
       if (laneId == 0) {
         cuda::atomic_ref<uint, cuda::thread_scope_block> inr{*args.interrupt};
         interrupt = inr.load(cuda::memory_order_relaxed);

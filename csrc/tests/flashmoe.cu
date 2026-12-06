@@ -3,6 +3,7 @@
  ******************************************************************************/
 // E2E correctness test and benchmark of fused distributed MoE kernel
 #include <charconv>
+#include <cstddef>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -536,6 +537,23 @@ void kickstart(const Options& opts) {
   auto gateCtx = flashmoe::initializeGate(bNGate, opts.E, roundS, stream);
   auto moeContext = flashmoe::initialize(args, Arch,expertToEpRank.data(), epRankToGlobalRank.data(), stream);
 
+  Element* tokensB = nullptr;
+  Element* moeOutB = nullptr;
+  Element* seqA = nullptr;
+  Element* seqB = nullptr;
+  Element* referenceOutB = nullptr;
+  if (moeContext.pipe != nullptr) {
+    CHECK_CUDA(cudaMallocAsync(&tokensB, sizeof(Element) * roundS * opts.H, stream));
+    randUniform<Arch>(tokensB, roundS * opts.H, static_cast<size_t>(0xB1742u), minv, maxv, stream);
+    CHECK_CUDA(cudaMallocAsync(&moeOutB, sizeof(Element) * opts.S * opts.H, stream));
+    CHECK_CUDA(cudaMallocAsync(&seqA, sizeof(Element) * opts.S * opts.H, stream));
+    CHECK_CUDA(cudaMallocAsync(&seqB, sizeof(Element) * opts.S * opts.H, stream));
+    CHECK_CUDA(cudaMallocAsync(&referenceOutB, sizeof(Element) * opts.S * opts.H, stream));
+    if (opts.k > 1) {
+      CHECK_CUDA(cudaMemsetAsync(referenceOutB, 0, sizeof(Element) * opts.S * opts.H, stream));
+    }
+  }
+
   size_t expertBase = static_cast<size_t>(epRank) * numLocalExperts;
   auto* __restrict__ localExpertUpWeights = expertUpWeights + (expertBase * static_cast<size_t>(opts.H) * opts.I);
   auto* __restrict__ localExpertUpVWeights = mt == flashmoe::MLPMatmulType::gated ?
@@ -555,7 +573,8 @@ void kickstart(const Options& opts) {
     reinterpret_cast<const cuda::std::byte*>(localExpertDownWeights),
     reinterpret_cast<const cuda::std::byte*>(localBiasDown),
     expertCounts, reinterpret_cast<cuda::std::byte*>(moeOut),
-    opts.S, opts.H, opts.I, opts.E, opts.EC, Arch, mt, bM, isGated ? swishAlpha : 1.f, isGated ? swishBeta : 1.f
+    opts.S, opts.H, opts.I, opts.E, opts.EC, Arch, mt, bM, isGated ? swishAlpha : 1.f, isGated ? swishBeta : 1.f,
+    true, reinterpret_cast<cuda::std::byte*>(moeOutB)
   };
 
   const flashmoe::gate::GateKernelArgs gkArgs{
@@ -574,17 +593,101 @@ void kickstart(const Options& opts) {
   flashmoe::gate::forwardKernel<GateTile, Arch, gateThreads, grl, sro, rl, AccumType, Element>
   <<<gateBlocks, gateThreads, gateShared, stream>>>(gkArgs, gateCtx);
   auto flashMK = [&](const flashmoe::Topology topology, const uint& k_runs) {
-    if (topology == flashmoe::Topology::NVLINK_ONLY) {
-      for (int i = 0; i < k_runs; ++i) {
-        flashmoe::moe::forwardHost<Config, flashmoe::Topology::NVLINK_ONLY, act>(kArgs, moeContext, stream);
+    const bool pipe = moeContext.pipe != nullptr;
+    for (int i = 0; i < static_cast<int>(k_runs); ++i) {
+      if (topology == flashmoe::Topology::NVLINK_ONLY) {
+        if (pipe) {
+          flashmoe::moe::forwardHost<Config, flashmoe::Topology::NVLINK_ONLY, act, true>(kArgs, moeContext, stream);
+        }
+        else {
+          flashmoe::moe::forwardHost<Config, flashmoe::Topology::NVLINK_ONLY, act, false>(kArgs, moeContext, stream);
+        }
       }
-    }
-    else {
-      for (int i = 0; i < k_runs; ++i) {
-        flashmoe::moe::forwardHost<Config, flashmoe::Topology::MIXED, act>(kArgs, moeContext, stream);
+      else if (pipe) {
+        flashmoe::moe::forwardHost<Config, flashmoe::Topology::MIXED, act, true>(kArgs, moeContext, stream);
+      }
+      else {
+        flashmoe::moe::forwardHost<Config, flashmoe::Topology::MIXED, act, false>(kArgs, moeContext, stream);
       }
     }
   };
+  double errRefB = -1.0;
+  double errSeqA = -1.0;
+  double errSeqB = -1.0;
+  if (moeContext.pipe != nullptr) {
+    CHECK_CUDA(cudaMemsetAsync(gateCtx.ecGuards, flashmoe::STALE_AS_BYTE, sizeof(int) * opts.E, stream));
+    CHECK_CUDA(cudaMemsetAsync(moeContext.expertCountsB, 0, sizeof(int) * opts.E, stream));
+    const flashmoe::gate::GateKernelArgs gkB{
+      .tokens = reinterpret_cast<const cuda::std::byte*>(tokensB),
+      .weights = gkArgs.weights,
+      .expertCounts = moeContext.expertCountsB,
+      .tokenIds = moeContext.tokenIndicesB,
+      .S = gkArgs.S, .H = gkArgs.H, .E = gkArgs.E, .k = gkArgs.k,
+      .EC = gkArgs.EC, .roundEC = gkArgs.roundEC
+    };
+    flashmoe::gate::forwardKernel<GateTile, Arch, gateThreads, grl, sro, rl, AccumType, Element>
+    <<<gateBlocks, gateThreads, gateShared, stream>>>(gkB, gateCtx);
+    const auto ecTilesM = cute::ceil_div(static_cast<uint>(opts.EC), static_cast<uint>(bM));
+    const auto tilesN0 = static_cast<uint>(opts.I / bN0);
+    const auto tilesN1 = static_cast<uint>(opts.H / bN1);
+    std::vector<int> hCounts(opts.E);
+    CHECK_CUDA(cudaMemcpyAsync(hCounts.data(), moeContext.expertCountsB, sizeof(int) * opts.E,
+      cudaMemcpyDeviceToHost, stream));
+    CHECK_CUDA(cudaStreamSynchronize(stream));
+    uint extraBound = static_cast<uint>(numLocalExperts) * static_cast<uint>(world) * ecTilesM * (tilesN0 + tilesN1);
+    const bool fuseCombine = kernelTopo == flashmoe::Topology::NVLINK_ONLY && world <= 1;
+    if (!fuseCombine) {
+      for (int c : hCounts) {
+        const auto eCount = cute::min(c, static_cast<int>(opts.EC));
+        extraBound += static_cast<uint>(cute::ceil_div(cute::max(eCount, 0), bM)) * tilesN1;
+      }
+    }
+    const cuda::std::byte* tokP = reinterpret_cast<const cuda::std::byte*>(tokensB);
+    cuda::std::byte* outP = reinterpret_cast<cuda::std::byte*>(moeOutB);
+    auto* pipeBytes = reinterpret_cast<char*>(moeContext.pipe);
+    CHECK_CUDA(cudaMemcpyAsync(pipeBytes + offsetof(flashmoe::PipeState, tokens), &tokP, sizeof(tokP),
+      cudaMemcpyHostToDevice, stream));
+    CHECK_CUDA(cudaMemcpyAsync(pipeBytes + offsetof(flashmoe::PipeState, moeOut), &outP, sizeof(outP),
+      cudaMemcpyHostToDevice, stream));
+    CHECK_CUDA(cudaMemcpyAsync(pipeBytes + offsetof(flashmoe::PipeState, extraBound), &extraBound, sizeof(extraBound),
+      cudaMemcpyHostToDevice, stream));
+    const size_t tpsBytes = (sizeof(flashmoe::TPS) + sizeof(uint8_t)) * opts.E * static_cast<size_t>(roundEC);
+    cuda::std::byte* savedIdx = nullptr;
+    int* savedCounts = nullptr;
+    CHECK_CUDA(cudaMallocAsync(&savedIdx, tpsBytes, stream));
+    CHECK_CUDA(cudaMallocAsync(&savedCounts, sizeof(int) * opts.E, stream));
+    CHECK_CUDA(cudaMemcpyAsync(savedIdx, moeContext.tokenIndices, tpsBytes, cudaMemcpyDeviceToDevice, stream));
+    CHECK_CUDA(cudaMemcpyAsync(savedCounts, expertCounts, sizeof(int) * opts.E, cudaMemcpyDeviceToDevice, stream));
+    auto seqHost = [&](const flashmoe::moe::KernelArgs& ka) {
+      if (moeContext.topo == flashmoe::Topology::NVLINK_ONLY) {
+        flashmoe::moe::forwardHost<Config, flashmoe::Topology::NVLINK_ONLY, act, false>(ka, moeContext, stream);
+      }
+      else {
+        flashmoe::moe::forwardHost<Config, flashmoe::Topology::MIXED, act, false>(ka, moeContext, stream);
+      }
+    };
+    seqHost(kArgs);
+    CHECK_CUDA(cudaMemcpyAsync(seqA, moeOut, sizeof(Element) * opts.S * opts.H, cudaMemcpyDeviceToDevice, stream));
+    CHECK_CUDA(cudaMemcpyAsync(moeContext.tokenIndices, moeContext.tokenIndicesB, tpsBytes, cudaMemcpyDeviceToDevice, stream));
+    CHECK_CUDA(cudaMemcpyAsync(expertCounts, moeContext.expertCountsB, sizeof(int) * opts.E, cudaMemcpyDeviceToDevice, stream));
+    const flashmoe::moe::KernelArgs kArgsB{
+      reinterpret_cast<const cuda::std::byte*>(tokensB),
+      reinterpret_cast<const cuda::std::byte*>(localExpertUpWeights),
+      reinterpret_cast<const cuda::std::byte*>(localExpertUpVWeights),
+      reinterpret_cast<const cuda::std::byte*>(localBiasUp),
+      reinterpret_cast<const cuda::std::byte*>(localBiasUpV),
+      reinterpret_cast<const cuda::std::byte*>(localExpertDownWeights),
+      reinterpret_cast<const cuda::std::byte*>(localBiasDown),
+      expertCounts, reinterpret_cast<cuda::std::byte*>(moeOut),
+      opts.S, opts.H, opts.I, opts.E, opts.EC, Arch, mt, bM, isGated ? swishAlpha : 1.f, isGated ? swishBeta : 1.f
+    };
+    seqHost(kArgsB);
+    CHECK_CUDA(cudaMemcpyAsync(seqB, moeOut, sizeof(Element) * opts.S * opts.H, cudaMemcpyDeviceToDevice, stream));
+    CHECK_CUDA(cudaMemcpyAsync(moeContext.tokenIndices, savedIdx, tpsBytes, cudaMemcpyDeviceToDevice, stream));
+    CHECK_CUDA(cudaMemcpyAsync(expertCounts, savedCounts, sizeof(int) * opts.E, cudaMemcpyDeviceToDevice, stream));
+    CHECK_CUDA(cudaFreeAsync(savedIdx, stream));
+    CHECK_CUDA(cudaFreeAsync(savedCounts, stream));
+  }
   // Record only the initial correctness launch. Timed repeats run after disabling tracing.
 #if FLASHMOE_PROJECT_TRACE
   {
@@ -614,7 +717,25 @@ void kickstart(const Options& opts) {
   (num_matches = matx::sum(matx::isclose(tC, tRef, opts.rtol, opts.atol))).run(exec);
   exec.sync();
   // calculate error percentage
-  const auto ep =  (1.0 - (static_cast<double>(num_matches()) / static_cast<double>(tC.TotalSize()))) * 100;
+  double ep = (1.0 - (static_cast<double>(num_matches()) / static_cast<double>(tC.TotalSize()))) * 100;
+  const double errRefA = ep;
+  if (moeContext.pipe != nullptr) {
+    reference<Config, mt, GEMM0Sz, GEMM1Sz, ActType, AccumType>(moeContext.tokenIndicesB, tokensB,
+      referenceInput, expertUpWeights, expertUpV, expertDownWeights, biasUp, biasUpV, biasDown,
+      referenceInterim0, referenceInterim1, moeContext.expertCountsB, referenceOutB,
+      swishAlpha, swishBeta, opts.S, opts.H, opts.EC, opts.E, opts.I, opts.k, num_sms, stream);
+    auto mismatch = [&](Element* got, Element* ref) {
+      auto g = matx::make_tensor<MT>(reinterpret_cast<MT*>(got), tC.Shape());
+      auto r = matx::make_tensor<MT>(reinterpret_cast<MT*>(ref), tC.Shape());
+      (num_matches = matx::sum(matx::isclose(g, r, opts.rtol, opts.atol))).run(exec);
+      exec.sync();
+      return (1.0 - (static_cast<double>(num_matches()) / static_cast<double>(tC.TotalSize()))) * 100;
+    };
+    errRefB = mismatch(moeOutB, referenceOutB);
+    errSeqA = mismatch(moeOut, seqA);
+    errSeqB = mismatch(moeOutB, seqB);
+    ep = cute::max(errRefA, errRefB);
+  }
   cudaEvent_t start, stop;
   CHECK_CUDA(cudaEventCreate(&start));
   CHECK_CUDA(cudaEventCreate(&stop));
@@ -677,6 +798,11 @@ void kickstart(const Options& opts) {
          kernelTopo == flashmoe::Topology::MIXED ? "MultiNode" : "SingleNode",
          mt_string<mt>(), bM, bN0, bK0, bN1, bK1, threads, bps, num_sms, blocks, opts.rtol, opts.atol, opts.graph_launches,
          opts.graph_launches > 0 ? opts.runs : opts.warmup, opts.runs, workspaceBytesMiB);
+  if (moeContext.pipe != nullptr) {
+    printf("PIPE2 %d %.6f %.6f %.6f %.6f %.6f\n",
+      epRank, m_time_ms, errRefA, errRefB, errSeqA, errSeqB);
+  }
+  fflush(stdout);
 
   // finalize
   flashmoe::finalizeGate(gateCtx, stream);
@@ -693,6 +819,13 @@ void kickstart(const Options& opts) {
   CHECK_CUDA(cudaFreeAsync(biasDown, stream));
   CHECK_CUDA(cudaFreeAsync(expertCounts, stream));
   CHECK_CUDA(cudaFreeAsync(moeOut, stream));
+  if (tokensB != nullptr) {
+    CHECK_CUDA(cudaFreeAsync(tokensB, stream));
+    CHECK_CUDA(cudaFreeAsync(moeOutB, stream));
+    CHECK_CUDA(cudaFreeAsync(seqA, stream));
+    CHECK_CUDA(cudaFreeAsync(seqB, stream));
+    CHECK_CUDA(cudaFreeAsync(referenceOutB, stream));
+  }
   CHECK_CUDA(cudaFreeAsync(referenceInput, stream));
   CHECK_CUDA(cudaFreeAsync(referenceInterim0, stream));
   CHECK_CUDA(cudaFreeAsync(referenceInterim1, stream));

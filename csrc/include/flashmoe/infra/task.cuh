@@ -41,6 +41,12 @@ namespace flashmoe {
     };
     static_assert(sizeof(Ingredients) == 16);
 
+    // Bit 0 is the remote flag. Bit 1 is the microbatch id (0 on the stock path).
+    __host__ __device__ __forceinline__
+    constexpr uint8_t packPeerRemote(const uint8_t remote, const uint8_t batch) {
+        return static_cast<uint8_t>((remote & 1u) | ((batch & 1u) << 1));
+    }
+
     struct __align__(16) Task {
         Ingredients ingredients{};
         const cuda::std::byte* aData = nullptr;
@@ -74,7 +80,11 @@ namespace flashmoe {
         }
         __device__ __forceinline__
         auto isPeerRemote() const {
-            return ingredients.isPeerRemote;
+            return ingredients.isPeerRemote & 1u;
+        }
+        __device__ __forceinline__
+        auto batchId() const {
+            return static_cast<uint8_t>(ingredients.isPeerRemote >> 1);
         }
         __device__ __forceinline__
         auto localExpertIdx() const {

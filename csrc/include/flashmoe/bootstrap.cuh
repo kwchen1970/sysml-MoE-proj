@@ -258,10 +258,14 @@ namespace flashmoe {
       throw std::runtime_error("threads not supported");
     }
     const auto subscriberCount = args.threads - WARP_SIZE;
+    const char* pipeEnv = std::getenv("BT_PIPE2");
+    const bool pipeWant = pipeEnv != nullptr && std::atoi(pipeEnv) != 0;
+    const int qDup = pipeWant ? 2 : 1;
     const size_t tQLength = subscriberTQLength<WARP_SIZE>(args.epWorld, args.numLocalExperts, ecTilesM, args.numExperts,
                                                           tilesN0,
-                                                          tilesN1, args.threads - WARP_SIZE);
-    const size_t secondaryTQL = secondaryTQLength(args.epWorld, args.numLocalExperts, ecTilesM, tilesN1);
+                                                          tilesN1, args.threads - WARP_SIZE) * static_cast<size_t>(qDup);
+    const size_t secondaryTQL = secondaryTQLength(args.epWorld, args.numLocalExperts, ecTilesM, tilesN1)
+      * static_cast<size_t>(qDup);
     CHECK_CUDA(cudaMallocAsync(&tQ, sizeof(Task) * (tQLength + secondaryTQL), stream));
     Task *pTq = tQ + tQLength;
     if (tQLength + secondaryTQL >= cuda::std::numeric_limits<uint>::max()) {
@@ -318,8 +322,8 @@ namespace flashmoe {
     CHECK_CUDA(cudaMemsetAsync(dispatchSync, 0, sizeof(uint) * args.numExperts, stream));
 
     uint *gtqHeads = nullptr;
-    // ~= tiles(S)
-    const size_t gtqHeadsLength = args.epWorld * args.numLocalExperts * ecTilesM;
+    // ~= tiles(S). Pipe2 keeps a second half for microbatch 1's GEMM1 queues.
+    const size_t gtqHeadsLength = args.epWorld * args.numLocalExperts * ecTilesM * static_cast<size_t>(qDup);
     CHECK_CUDA(cudaMallocAsync(&gtqHeads, sizeof(uint) * gtqHeadsLength, stream));
     CHECK_CUDA(cudaMemsetAsync(gtqHeads, 0, sizeof(uint) * gtqHeadsLength, stream));
 
@@ -414,6 +418,86 @@ namespace flashmoe {
     expertParallelBookkeeping(expertToEpRank, epRankToGlobalRank, args.epWorld, args.myPE,
                               args.numExperts, args.numLocalExperts, sHeap, signals, pel, pli, eli, lxi, stream);
 
+    PipeState* dPipe = nullptr;
+    TPS* tokenIndicesB = nullptr;
+    int* expertCountsB = nullptr;
+    cuda::std::byte* scratchB = nullptr;
+    dedup::Params ddB{};
+    if (pipeWant) {
+      const size_t signalLengthB = (args.epWorld * args.numLocalExperts) + (args.numExperts * ecTilesM * tilesN1);
+      auto* signalsB = static_cast<uint64_t*>(nvshmem_calloc(signalLengthB, sizeof(uint64_t)));
+      auto* sHeapB = static_cast<cuda::std::byte*>(nvshmem_malloc(heapLength));
+      if (signalsB == nullptr || sHeapB == nullptr) {
+        throw std::runtime_error("failed to allocate pipe2 symmetric buffers");
+      }
+      checkPtrAlignment(sHeapB, supports32);
+      cuda::std::byte* stagingB = nullptr;
+      CHECK_CUDA(cudaMallocAsync(&stagingB, stagingLength * args.elementBytes, stream));
+      BitSet* consumerB = nullptr;
+      CHECK_CUDA(cudaMallocAsync(&consumerB, sizeof(BitSet) * cbmLength, stream));
+      CHECK_CUDA(cudaMemsetAsync(consumerB, 0, sizeof(BitSet) * cbmLength, stream));
+      uint8_t* producerB = nullptr;
+      CHECK_CUDA(cudaMallocAsync(&producerB, sizeof(uint8_t) * pbmLength, stream));
+      CHECK_CUDA(cudaMemsetAsync(producerB, 0, sizeof(uint8_t) * pbmLength, stream));
+      PEL* pelB = nullptr;
+      CHECK_CUDA(cudaMallocAsync(&pelB, sizeof(PEL) * args.numExperts, stream));
+      PLI* pliB = nullptr;
+      CHECK_CUDA(cudaMallocAsync(&pliB, sizeof(PLI) * args.epWorld, stream));
+      uint* dispatchSyncB = nullptr;
+      CHECK_CUDA(cudaMallocAsync(&dispatchSyncB, sizeof(uint) * args.numExperts, stream));
+      CHECK_CUDA(cudaMemsetAsync(dispatchSyncB, 0, sizeof(uint) * args.numExperts, stream));
+      CHECK_CUDA(cudaMallocAsync(&tokenIndicesB, (sizeof(TPS) + sizeof(uint8_t)) * args.numExperts * roundEC, stream));
+      CHECK_CUDA(cudaMemsetAsync(tokenIndicesB, 0, (sizeof(TPS) + sizeof(uint8_t)) * args.numExperts * roundEC, stream));
+      CHECK_CUDA(cudaMallocAsync(&expertCountsB, sizeof(int) * args.numExperts, stream));
+      CHECK_CUDA(cudaMemsetAsync(expertCountsB, 0, sizeof(int) * args.numExperts, stream));
+      CHECK_CUDA(cudaMallocAsync(&scratchB, args.elementBytes * args.sequenceLength * static_cast<size_t>(args.tokenDim), stream));
+      expertParallelBookkeeping(expertToEpRank, epRankToGlobalRank, args.epWorld, args.myPE,
+                                args.numExperts, args.numLocalExperts, sHeapB, signalsB, pelB, pliB, eli, lxi, stream);
+      if (ddp.enabled) {
+        ddB = ddp;
+        const int E = static_cast<int>(args.numExperts);
+        const int epn = ddp.epn;
+        const int nodes = ddp.nodes;
+        const size_t rowBytes = static_cast<size_t>(args.tokenDim) * args.elementBytes;
+        ddB.send = static_cast<cuda::std::byte*>(nvshmem_malloc(static_cast<size_t>(E - epn) * roundEC * rowBytes));
+        ddB.recv = static_cast<cuda::std::byte*>(nvshmem_malloc(static_cast<size_t>(nodes - 1) * epn * roundEC * rowBytes));
+        ddB.metaSend = static_cast<uint32_t*>(nvshmem_malloc(sizeof(uint32_t) * nodes * ddp.metaWords));
+        ddB.metaRecv = static_cast<uint32_t*>(nvshmem_malloc(sizeof(uint32_t) * (nodes - 1) * ddp.metaWords));
+        ddB.sig = static_cast<uint64_t*>(nvshmem_calloc(static_cast<size_t>(nodes - 1) * (epn + 1), sizeof(uint64_t)));
+        if (!ddB.send || !ddB.recv || !ddB.metaSend || !ddB.metaRecv || !ddB.sig) {
+          throw std::runtime_error("failed to allocate pipe2 dedup buffers");
+        }
+        CHECK_CUDA(cudaMallocAsync(&ddB.winner, sizeof(uint32_t) * nodes * args.sequenceLength, stream));
+        CHECK_CUDA(cudaMallocAsync(&ddB.posOf, sizeof(uint32_t) * nodes * args.sequenceLength, stream));
+        CHECK_CUDA(cudaMallocAsync(&ddB.mirrorPe, sizeof(int) * nodes, stream));
+        CHECK_CUDA(cudaMemcpyAsync(ddB.mirrorPe, ddp.mirrorPe, sizeof(int) * nodes, cudaMemcpyDeviceToDevice, stream));
+        CHECK_CUDA(cudaMallocAsync(&ddB.putSeq, sizeof(uint32_t) * nodes, stream));
+        CHECK_CUDA(cudaMemsetAsync(ddB.putSeq, 0, sizeof(uint32_t) * nodes, stream));
+        CHECK_CUDA(cudaMallocAsync(&ddB.fwdCnt, sizeof(uint32_t) * (nodes - 1) * epn, stream));
+        CHECK_CUDA(cudaMemsetAsync(ddB.fwdCnt, 0, sizeof(uint32_t) * (nodes - 1) * epn, stream));
+      }
+      PipeState hostPipe{};
+      hostPipe.nLx = args.numLocalExperts;
+      hostPipe.H = args.tokenDim;
+      hostPipe.EC = static_cast<uint>(args.EC);
+      hostPipe.elementBytes = static_cast<uint>(args.elementBytes);
+      hostPipe.epRank = args.epRank;
+      hostPipe.symHeap = sHeapB;
+      hostPipe.signals = signalsB;
+      hostPipe.gemm0Staging = stagingB;
+      hostPipe.tokenIndices = tokenIndicesB;
+      hostPipe.scratch = scratchB;
+      hostPipe.producerBM = producerB;
+      hostPipe.consumerBM = consumerB;
+      hostPipe.pel = pelB;
+      hostPipe.pli = pliB;
+      hostPipe.dispatchSync = dispatchSyncB;
+      hostPipe.expertCounts = expertCountsB;
+      hostPipe.dd = ddB;
+      CHECK_CUDA(cudaMallocAsync(&dPipe, sizeof(PipeState), stream));
+      CHECK_CUDA(cudaMemcpyAsync(dPipe, &hostPipe, sizeof(PipeState), cudaMemcpyHostToDevice, stream));
+    }
+
     return Context{
       .symHeap = sHeap,
       .signals = signals,
@@ -448,7 +532,12 @@ namespace flashmoe {
       .epRank = args.epRank,
       .myPE = args.myPE,
       .topo = args.topo,
-      .dd = ddp
+      .dd = ddp,
+      .pipe = dPipe,
+      .tokenIndicesB = tokenIndicesB,
+      .expertCountsB = expertCountsB,
+      .scratchOutB = scratchB,
+      .ddB = ddB
     };
   }
 
@@ -551,6 +640,34 @@ namespace flashmoe {
     CHECK_CUDA(cudaStreamSynchronize(stream));
     nvshmem_free(ctx.symHeap);
     nvshmem_free(ctx.signals);
+    if (ctx.pipe) {
+      PipeState ps{};
+      CHECK_CUDA(cudaMemcpy(&ps, ctx.pipe, sizeof(ps), cudaMemcpyDeviceToHost));
+      CHECK_CUDA(cudaFree(ps.gemm0Staging));
+      CHECK_CUDA(cudaFree(ps.consumerBM));
+      CHECK_CUDA(cudaFree(ps.producerBM));
+      CHECK_CUDA(cudaFree(ps.pel));
+      CHECK_CUDA(cudaFree(ps.pli));
+      CHECK_CUDA(cudaFree(ps.dispatchSync));
+      CHECK_CUDA(cudaFree(ps.tokenIndices));
+      CHECK_CUDA(cudaFree(const_cast<int*>(ps.expertCounts)));
+      CHECK_CUDA(cudaFree(ps.scratch));
+      if (ps.dd.enabled) {
+        CHECK_CUDA(cudaFree(ps.dd.winner));
+        CHECK_CUDA(cudaFree(ps.dd.posOf));
+        CHECK_CUDA(cudaFree(ps.dd.mirrorPe));
+        CHECK_CUDA(cudaFree(ps.dd.fwdCnt));
+        CHECK_CUDA(cudaFree(ps.dd.putSeq));
+        nvshmem_free(ps.dd.send);
+        nvshmem_free(ps.dd.recv);
+        nvshmem_free(ps.dd.metaSend);
+        nvshmem_free(ps.dd.metaRecv);
+        nvshmem_free(ps.dd.sig);
+      }
+      nvshmem_free(ps.symHeap);
+      nvshmem_free(ps.signals);
+      CHECK_CUDA(cudaFree(ctx.pipe));
+    }
     if (ctx.dd.enabled) {
       CHECK_CUDA(cudaFreeAsync(ctx.dd.winner, stream));
       CHECK_CUDA(cudaFreeAsync(ctx.dd.posOf, stream));

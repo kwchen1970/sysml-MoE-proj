@@ -20,6 +20,7 @@
 #include "infra/bitset.cuh"
 #include "infra/checks.cuh"
 #include "infra/dq.cuh"
+#include "infra/pipe.cuh"
 #include "infra/task.cuh"
 #include "infra/tq.cuh"
 
@@ -499,7 +500,8 @@ namespace flashmoe::scheduler
 
   template <
     unsigned int subscribers,
-    int processor_state_size = PROCESSOR_STATE_SIZE
+    int processor_state_size = PROCESSOR_STATE_SIZE,
+    bool Pipe2 = false
   >
   __device__ __forceinline__
   void start(uint* __restrict__ const& interruptScratch,
@@ -518,7 +520,10 @@ namespace flashmoe::scheduler
              TQSignal* __restrict__ const& pDB,
              Task* __restrict__ const tQ = nullptr,
              const uint nLx = 0,
-             const uint ecTilesM = 0) {
+             const uint ecTilesM = 0,
+             PipeState* const pipe = nullptr,
+             const uint pipeDispatchBlocks = 0,
+             const uint pipeSubscriberWarps = 0) {
     static_assert(processor_state_size <= PROCESSOR_STATE_SIZE);
     static_assert(sizeof(TQSignal) == sizeof(uint64_t) && alignof(TQSignal) == alignof(uint64_t));
     // Assumptions are below, will assert them host-side
@@ -545,14 +550,68 @@ namespace flashmoe::scheduler
     tTB = __shfl_sync(0xffffffff, tTB, 0);
     bool ranAffinity = false;
     if constexpr ((sL + dQL) <= 24) {
+      if constexpr (!Pipe2) {
       if (tQ != nullptr && nLx > 0 && nLx <= 256 && ecTilesM > 0) {
         runAffinity<subscribers, processor_state_size>(
           tqState, processors, processors_v, tilesN1, sO, gtQCL, bitSet, tQHeads, gtQHeads,
           taskBound, rQ, sQ, pDB, tQ, nLx, ecTilesM, dT, gRQIdx, processorTally, scheduled, tTB);
         ranAffinity = true;
       }
+      }
     }
-    if (!ranAffinity) while (scheduled < tTB) {
+    bool pipeAdmitted = false;
+    uint pipeSpin = 0;
+    if constexpr (!Pipe2) {
+      (void)pipe;
+      (void)pipeDispatchBlocks;
+      (void)pipeSubscriberWarps;
+      (void)pipeAdmitted;
+      (void)pipeSpin;
+    }
+    if (!ranAffinity) while (scheduled < tTB || (Pipe2 && !pipeAdmitted)) {
+      if constexpr (Pipe2) {
+        uint doAdmit = 0;
+        if (!pipeAdmitted && threadIdx.x == 0 && pipe != nullptr) {
+          cuda::atomic_ref<uint, cuda::thread_scope_device> d0{pipe->dispatch0};
+          cuda::atomic_ref<uint, cuda::thread_scope_device> s0{pipe->stage0};
+          cuda::atomic_ref<uint, cuda::thread_scope_device> pub{pipe->published};
+          cuda::atomic_ref<uint, cuda::thread_scope_device> comp{pipe->completed};
+          const uint published = pub.load(cuda::memory_order_acquire);
+          const uint done = comp.load(cuda::memory_order_acquire);
+          if (d0.load(cuda::memory_order_acquire) == pipeDispatchBlocks
+              && s0.load(cuda::memory_order_acquire) == pipeSubscriberWarps
+              && published == done && published > 0) {
+            if (pipe->extraBound == 0) {
+              printf("pipe2: extraBound is 0\n");
+              __trap();
+            }
+            atomicAdd_block(taskBound, pipe->extraBound);
+            __threadfence_block();
+            cuda::atomic_ref<uint, cuda::thread_scope_device> ph{pipe->phase};
+            ph.store(1u, cuda::memory_order_release);
+            doAdmit = 1;
+          }
+        }
+        doAdmit = __shfl_sync(0xffffffff, doAdmit, 0);
+        if (doAdmit) {
+          pipeAdmitted = true;
+          if (!threadIdx.x) {
+            cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tb{*taskBound};
+            tTB = tb.load(cuda::memory_order_relaxed);
+          }
+          tTB = __shfl_sync(0xffffffff, tTB, 0);
+        }
+        if (scheduled >= tTB) {
+          if (pipeAdmitted) {
+            break;
+          }
+          if (threadIdx.x == 0 && ++pipeSpin > 2000000000u) {
+            printf("pipe2: batch1 was not admitted scheduled=%u bound=%u\n", scheduled, tTB);
+            __trap();
+          }
+          continue;
+        }
+      }
       // statically sweep tQ for tasks
       uint lTt = 0U; // local task tally
       #pragma unroll

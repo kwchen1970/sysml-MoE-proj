@@ -8,6 +8,7 @@
 #include "infra/bitset.cuh"
 #include "infra/dedup_params.cuh"
 #include "infra/packed.cuh"
+#include "infra/pipe.cuh"
 #include "infra/signal.cuh"
 #include "infra/structures.cuh"
 #include "infra/task.cuh"
@@ -52,6 +53,13 @@ namespace flashmoe {
     const uint16_t myPE = 0;
     const Topology topo = Topology::MIXED;
     const dedup::Params dd{};
+    // Second microbatch. Null unless the process was started with BT_PIPE2=1.
+    // Single-batch launches ignore it; the pipe kernel reads it.
+    PipeState* const pipe = nullptr;
+    TPS* const tokenIndicesB = nullptr;
+    int* const expertCountsB = nullptr;
+    cuda::std::byte* const scratchOutB = nullptr;
+    const dedup::Params ddB{};
   };
 
   struct GateContext {

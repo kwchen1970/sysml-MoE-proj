@@ -11,9 +11,12 @@
 #include <nvshmem.h>
 
 #include "combine.cuh" //  combine function
+#include "dispatch.cuh"
 #include "infra/bitset.cuh"
 #include "infra/constants.cuh"
+#include "infra/heap.cuh"
 #include "infra/packed.cuh"
+#include "infra/pipe.cuh"
 #include "infra/signal.cuh"
 #include "infra/task.cuh"
 #include "tile.cuh" // cublasdx and tileGEMM
@@ -187,14 +190,36 @@ namespace flashmoe::processor
     }
   };
 
+  template <bool Pipe2, typename PBM>
+  __device__ __forceinline__
+  uint8_t consumeProdBit(const PBM& bm, uint8_t* const raw, const bool batch1,
+                         const uint peer, const uint lei, const uint m, const uint n,
+                         const uint nLx, const uint ecTilesM, const uint tilesN1) {
+    if constexpr (Pipe2) {
+      if (batch1) {
+        const size_t idx = ((static_cast<size_t>(peer) * nLx + lei) * ecTilesM + m) * tilesN1 + n;
+        const uint8_t prev = raw[idx];
+        const auto bit = static_cast<uint8_t>(prev == 0 ? 1 : 0);
+        raw[idx] = bit;
+        return bit;
+      }
+    }
+    const auto prev = static_cast<uint8_t>(bm(peer, lei, m, n));
+    const auto bit = static_cast<uint8_t>(prev == 0 ? 1 : 0);
+    bm(peer, lei, m, n) = bit;
+    return bit;
+  }
+
   template <
     PeerConnectivity p,
-    int threads
+    int threads,
+    bool Pipe2 = false
   >
   __device__ __forceinline__
   void notifyNext(void* __restrict__ const& workspace, const Task& task, Task* __restrict__ const& tQ,
                   const uint& tasks, const uint& flagColStride,
-                  const uint& offset, uint* __restrict__ const& tQH) {
+                  const uint& offset, uint* __restrict__ const& tQH,
+                  PipeState* const pipe = nullptr) {
     auto ingredients = task.ingredients;
     ingredients.taskType = TaskType::GEMM1;
     // registers -> shared memory
@@ -230,6 +255,9 @@ namespace flashmoe::processor
       cuda::atomic_ref<uint, cuda::thread_scope_device> tqh{*(tQH + task.syncIdx)};
       // notify scheduler
       cuda::std::ignore = tqh.fetch_add(tasks, cuda::memory_order_release);
+      if constexpr (Pipe2) {
+        pipeNotePublished(pipe, tasks);
+      }
     }
   }
 
@@ -242,7 +270,8 @@ namespace flashmoe::processor
     typename TileGEMM1, // Descriptor for GEMM1
     typename Activation, // Activation function after GEMM0
     typename Element,
-    typename PBM
+    typename PBM,
+    bool Pipe2 = false
   >
   __device__ __forceinline__
   void start(cuda::std::byte* __restrict__ const& workspace, // shared memory
@@ -270,12 +299,17 @@ namespace flashmoe::processor
              const uint& ecTilesM,
              const uint& world, // ARCH6 fuse is 1-GPU-only; multi-GPU needs paper combine path
              const uint8_t& stateNumber,
-             const Heap& symHeap, const ProcessorArgs& pA) {
+             const Heap& symHeap, const ProcessorArgs& pA,
+             PipeState* const pipe = nullptr,
+             const uint pipeDispatchBlocks = 0,
+             const uint pipeSuperBlock = 0) {
     static_assert(sizeof(Task) % sizeof(uint4) == 0 && alignof(Task) % alignof(uint4) == 0);
     static_assert(cuda::std::is_trivially_copyable_v<Task>);
     __shared__ Task currentTask;
     __shared__ uint globalInterrupt;
     __shared__ uint enqueue;
+    __shared__ uint pipeWake;
+    __shared__ uint didPipeDispatch;
     TQSignal tqs{0U, 0U};
     static_assert(sizeof(TQSignal) == sizeof(uint64_t) && alignof(TQSignal) == alignof(uint64_t));
     static_assert(sizeof(SignalPayload<PacketStage::last>) == sizeof(uint64_t) &&
@@ -283,6 +317,13 @@ namespace flashmoe::processor
     if (!threadIdx.x) {
       globalInterrupt = 0U;
       enqueue = 0U;
+      pipeWake = 0U;
+      didPipeDispatch = 0U;
+    }
+    if constexpr (!Pipe2) {
+      (void)pipe;
+      (void)pipeDispatchBlocks;
+      (void)pipeSuperBlock;
     }
     __syncthreads();
     using SQT = cuda::std::underlying_type_t<flashmoe::ReadySignal>;
@@ -296,35 +337,100 @@ namespace flashmoe::processor
           cuda::atomic_ref<uint64_t, cuda::thread_scope_device> doorbell{*pA.pDB};
           // await new task from scheduler
           auto payload = cuda::std::bit_cast<TQSignal>(doorbell.load(cuda::memory_order_acquire));
+          if constexpr (Pipe2) {
+            pipeWake = 0U;
+          }
           while (payload.signal == tqs.signal && payload.interrupt == 0) {
             payload = cuda::std::bit_cast<TQSignal>(doorbell.load(cuda::memory_order_acquire));
+            if constexpr (Pipe2) {
+              // Batch 0 compute has drained and the scheduler admitted batch 1.
+              // Dispatch CTAs leave the doorbell spin without consuming a task.
+              if (payload.signal == tqs.signal && payload.interrupt == 0 && pipeWake == 0
+                  && !didPipeDispatch && blockIdx.x < pipeDispatchBlocks && pipe != nullptr) {
+                cuda::atomic_ref<uint, cuda::thread_scope_device> ph{pipe->phase};
+                if (ph.load(cuda::memory_order_acquire) == 1u) {
+                  pipeWake = 1U;
+                  break;
+                }
+              }
+            }
           }
           FLASHMOE_TRACE_STATE(flashmoe::project_trace::other);
-          if (payload.interrupt) {
-            // we need to clear out our mailbox to ensure it's ready for a subsequent epoch
-            constexpr auto TQSZero = cuda::std::bit_cast<uint64_t>(TQSignal{0, 0});
-            doorbell.store(TQSZero, cuda::memory_order_relaxed);
+          if constexpr (Pipe2) {
+            if (pipeWake) {
+              globalInterrupt = 0U;
+            }
+            else if (payload.interrupt) {
+              constexpr auto TQSZero = cuda::std::bit_cast<uint64_t>(TQSignal{0, 0});
+              doorbell.store(TQSZero, cuda::memory_order_relaxed);
+              globalInterrupt = payload.interrupt;
+              tqs = payload;
+            }
+            else {
+              cuda::atomic_ref<SQT, cuda::thread_scope_device> sqd{*pA.sQ};
+              sqd.store(flashmoe::ready, cuda::memory_order_relaxed);
+              globalInterrupt = payload.interrupt;
+              tqs = payload;
+            }
           }
           else {
-            cuda::atomic_ref<SQT, cuda::thread_scope_device> sqd{*pA.sQ};
-            // Eagerly indicate readiness for the next task
-            sqd.store(flashmoe::ready, cuda::memory_order_relaxed);
+            if (payload.interrupt) {
+              // we need to clear out our mailbox to ensure it's ready for a subsequent epoch
+              constexpr auto TQSZero = cuda::std::bit_cast<uint64_t>(TQSignal{0, 0});
+              doorbell.store(TQSZero, cuda::memory_order_relaxed);
+            }
+            else {
+              cuda::atomic_ref<SQT, cuda::thread_scope_device> sqd{*pA.sQ};
+              // Eagerly indicate readiness for the next task
+              sqd.store(flashmoe::ready, cuda::memory_order_relaxed);
+            }
+            globalInterrupt = payload.interrupt;
+            // replace old payload with new one
+            tqs = payload;
           }
-          globalInterrupt = payload.interrupt;
-          // replace old payload with new one
-          tqs = payload;
         }
         __syncwarp();
-        auto payload = cuda::std::bit_cast<uint64_t>(tqs);
-        // broadcast new payload from thread 0 to other threads in the warp
-        payload = __shfl_sync(0xffffffff, payload, 0);
-        tqs = cuda::std::bit_cast<TQSignal>(payload);
-        const auto* __restrict__ gtQ = pA.tQ + tqs.decodeSig();
-        if (!tqs.interrupt && threadIdx.x < taskWidth) {
-          reinterpret_cast<uint4*>(&currentTask)[threadIdx.x] = reinterpret_cast<const uint4*>(gtQ)[threadIdx.x];
+        if constexpr (!Pipe2) {
+          auto payload = cuda::std::bit_cast<uint64_t>(tqs);
+          // broadcast new payload from thread 0 to other threads in the warp
+          payload = __shfl_sync(0xffffffff, payload, 0);
+          tqs = cuda::std::bit_cast<TQSignal>(payload);
+          const auto* __restrict__ gtQ = pA.tQ + tqs.decodeSig();
+          if (!tqs.interrupt && threadIdx.x < taskWidth) {
+            reinterpret_cast<uint4*>(&currentTask)[threadIdx.x] = reinterpret_cast<const uint4*>(gtQ)[threadIdx.x];
+          }
+        }
+        else if (!pipeWake) {
+          auto payload = cuda::std::bit_cast<uint64_t>(tqs);
+          payload = __shfl_sync(0xffffffff, payload, 0);
+          tqs = cuda::std::bit_cast<TQSignal>(payload);
+          const auto* __restrict__ gtQ = pA.tQ + tqs.decodeSig();
+          if (!tqs.interrupt && threadIdx.x < taskWidth) {
+            reinterpret_cast<uint4*>(&currentTask)[threadIdx.x] = reinterpret_cast<const uint4*>(gtQ)[threadIdx.x];
+          }
         }
       }
       __syncthreads();
+      if constexpr (Pipe2) {
+        if (pipeWake) {
+          constexpr int bM = cute::get<0>(typename TileGEMM0::TileShape{});
+          constexpr int bN0 = cute::get<1>(typename TileGEMM0::TileShape{});
+          Heap heapB{pipe->symHeap, pipe->nLx, roundEC, static_cast<uint>(H), sizeof(Element)};
+          const int eArg = static_cast<int>(E);
+          flashmoe::dispatch<topo, threads, bM, bN0>(
+            H, eArg, heapB, static_cast<int>(pipe->EC), static_cast<int>(roundEC),
+            static_cast<int>(pipe->epRank), static_cast<int>(world),
+            static_cast<int>(pipeSuperBlock), static_cast<int>(pipeDispatchBlocks),
+            reinterpret_cast<const Element*>(pipe->tokens), pipe->signals, pipe->expertCounts,
+            pipe->tokenIndices, pipe->dispatchSync, pipe->pel, workspace, stateNumber, pipe->dd);
+          __syncthreads();
+          if (!threadIdx.x) {
+            didPipeDispatch = 1U;
+          }
+          __syncthreads();
+          continue;
+        }
+      }
       tqs.interrupt = globalInterrupt;
       if (!tqs.interrupt) {
         FLASHMOE_TRACE_STATE(flashmoe::project_trace::task,
@@ -360,12 +466,12 @@ namespace flashmoe::processor
             const auto offset = tilesN1 * (task.tileIdx / tilesN0);
             auto* __restrict__ tQ = pA.ptQ + (task.syncIdx * tilesN1);
             if (topo == Topology::MIXED && task.isPeerRemote()) {
-              notifyNext<PeerConnectivity::remote, threads>(workspace, task, tQ, tilesN1, flagColStride,
-                offset, pA.tQH);
+              notifyNext<PeerConnectivity::remote, threads, Pipe2>(workspace, task, tQ, tilesN1, flagColStride,
+                offset, pA.tQH, pipe);
             }
             else {
-              notifyNext<PeerConnectivity::p2p, threads>(workspace, task, tQ, tilesN1, flagColStride,
-                offset, pA.tQH);
+              notifyNext<PeerConnectivity::p2p, threads, Pipe2>(workspace, task, tQ, tilesN1, flagColStride,
+                offset, pA.tQH, pipe);
             }
           }
           __syncthreads();
@@ -385,22 +491,44 @@ namespace flashmoe::processor
           // On multi-GPU NVLINK it wrote into the compute rank's moeOutput with home-rank
           // token indices (~97% error vs reference). Fall back to paper flag+combine path.
           const bool fuseCombine = (topo == Topology::NVLINK_ONLY) && (world <= 1);
+          bool batch1 = false;
+          uint nLxB = 0;
+          uint8_t* rawBM = nullptr;
+          if constexpr (Pipe2) {
+            batch1 = task.batchId() != 0 && pipe != nullptr;
+            if (batch1) {
+              rawBM = pipe->producerBM;
+              nLxB = pipe->nLx;
+            }
+          }
           if (fuseCombine) {
             // ARCH6: GEMM1 C stays in smem → combine with SkipGmemLoad (no staging round-trip).
             fGET<TileGEMM1, cublasdx::identity, Element, Element, false>(
               workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
             const auto tokenBatchStart = static_cast<uint>(mCoord) * static_cast<uint>(bM);
-            const auto* __restrict__ tokenIds = tokenIndices
+            const TPS* idBase = tokenIndices;
+            Element* out = moeOutput;
+            Element* out2 = moeOutput2;
+            BitSet* cbm = consumerCombineBitMap;
+            if constexpr (Pipe2) {
+              if (batch1) {
+                idBase = pipe->tokenIndices;
+                out = reinterpret_cast<Element*>(pipe->moeOut);
+                out2 = reinterpret_cast<Element*>(pipe->scratch);
+                cbm = pipe->consumerBM;
+              }
+            }
+            const auto* __restrict__ tokenIds = idBase
               + (static_cast<size_t>(task.expertIdx()) * roundEC + tokenBatchStart);
             const auto tileCoord = cute::make_coord(cute::_0{}, nCoord);
-            const auto* __restrict__ slotRank = reinterpret_cast<const uint8_t*>(tokenIndices + static_cast<size_t>(E) * roundEC)
+            const auto* __restrict__ slotRank = reinterpret_cast<const uint8_t*>(idBase + static_cast<size_t>(E) * roundEC)
               + (static_cast<size_t>(task.expertIdx()) * roundEC + tokenBatchStart);
-            combine<bM, bN, Arch, threads, combineMode, true>(S, H, workspace, tokenIds, moeOutput,
-              static_cast<const Element*>(nullptr), task.tileSize(), tileCoord, slotRank, moeOutput2);
+            combine<bM, bN, Arch, threads, combineMode, true>(S, H, workspace, tokenIds, out,
+              static_cast<const Element*>(nullptr), task.tileSize(), tileCoord, slotRank, out2);
             if (!threadIdx.x) {
-              const auto prevBit = producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, nCoord);
-              const auto producerBit = static_cast<uint8_t>(prevBit == 0 ? 1 : 0);
-              producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, nCoord) = producerBit;
+              consumeProdBit<Pipe2>(producerBitMap, rawBM, batch1, task.localPeerIdx(),
+                task.localExpertIdx(), static_cast<uint>(mCoord), static_cast<uint>(nCoord),
+                nLxB, ecTilesM, tilesN1);
               // No flag store — subscriber pre-visits combine flags; sense flipped in-place.
               constexpr uint subCount = threads - WARP_SIZE;
               const auto flagIdx = static_cast<uint>(nCoord) * flagColStride
@@ -408,7 +536,7 @@ namespace flashmoe::processor
               const auto slotIdx = flagIdx / subCount;
               const auto sBIdx = (flagIdx % subCount) + (slotIdx / 32u) * subCount;
               const auto bIdx = slotIdx % 32u;
-              cuda::atomic_ref<uint, cuda::thread_scope_device> senseWord{consumerCombineBitMap[sBIdx].storage};
+              cuda::atomic_ref<uint, cuda::thread_scope_device> senseWord{cbm[sBIdx].storage};
               senseWord.fetch_xor(1u << bIdx, cuda::memory_order_relaxed);
             }
           }
@@ -420,13 +548,13 @@ namespace flashmoe::processor
                 cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + task.syncIdx)};
                 const auto doTransfer = tileSync.fetch_add(1,cuda::memory_order_acq_rel) + 1 == (tilesN0 + tilesN1);
                 if (doTransfer) {
-                  const auto prevBit = producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, 0);
-                  const auto producerBit = static_cast<uint8_t>(prevBit == 0 ? 1 : 0);
+                  const auto producerBit = consumeProdBit<Pipe2>(producerBitMap, rawBM, batch1,
+                    task.localPeerIdx(), task.localExpertIdx(), static_cast<uint>(mCoord), 0u,
+                    nLxB, ecTilesM, tilesN1);
                   const auto flagSignal = SignalPayload<PacketStage::last>{
                     static_cast<uint>(mCoord), task.tileSize(), producerBit, stateNumber,
                   };
                   const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
-                  producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, 0) = producerBit;
                   tileSync.store(0, cuda::memory_order_relaxed);
                   const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
                   nvshmem_putmem_signal_nbi(task.rcData + symOffset,
@@ -437,12 +565,12 @@ namespace flashmoe::processor
               }
               else {
                 // NVLINK (incl. multi-GPU) and local MIXED: flag home rank to run combine.
-                const auto prevBit = producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, nCoord);
-                const auto producerBit = static_cast<uint8_t>(prevBit == 0 ? 1 : 0);
+                const auto producerBit = consumeProdBit<Pipe2>(producerBitMap, rawBM, batch1,
+                  task.localPeerIdx(), task.localExpertIdx(), static_cast<uint>(mCoord),
+                  static_cast<uint>(nCoord), nLxB, ecTilesM, tilesN1);
                 const auto flagSignal = SignalPayload<PacketStage::last>{
                   static_cast<uint>(mCoord), task.tileSize(), producerBit, stateNumber,
                 };
-                producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, nCoord) = producerBit;
                 cuda::atomic_ref<uint64_t, cuda::thread_scope_system> remoteFlags{*task.flags};
                 remoteFlags.store(cuda::std::bit_cast<uint64_t>(flagSignal), cuda::memory_order_release);
               }
@@ -453,20 +581,45 @@ namespace flashmoe::processor
         break;
         case TaskType::combine: {
           const auto tileCoord = cute::make_coord(cute::_0{}, task.combineTileIdx());
-          const auto* __restrict__ tokens = reinterpret_cast<Element*>(symHeap.advance<1, 1>(task.epRank(),
+          bool batch1 = false;
+          if constexpr (Pipe2) {
+            batch1 = task.batchId() != 0 && pipe != nullptr;
+          }
+          const Heap heapB = (Pipe2 && batch1)
+            ? Heap{pipe->symHeap, pipe->nLx, roundEC, static_cast<uint>(H), sizeof(Element)}
+            : symHeap;
+          const auto& heapUse = (Pipe2 && batch1) ? heapB : symHeap;
+          const auto* __restrict__ tokens = reinterpret_cast<Element*>(heapUse.template advance<1, 1>(task.epRank(),
             task.localExpertIdx(), static_cast<int>(task.tokenBatchStart())));
           using Tiler = TileGEMM1::TileShape;
           constexpr int bM = cute::get<0>(Tiler{});
           constexpr int bN = cute::get<1>(Tiler{});
           constexpr int Arch = TileGEMM1::TileArch::value;
+          const TPS* idBase = tokenIndices;
+          Element* out = moeOutput;
+          Element* out2 = moeOutput2;
+          if constexpr (Pipe2) {
+            if (batch1) {
+              idBase = pipe->tokenIndices;
+              out = reinterpret_cast<Element*>(pipe->moeOut);
+              out2 = reinterpret_cast<Element*>(pipe->scratch);
+            }
+          }
           // tIds has shape [E, roundEC] with a row-major layout
-          const auto* __restrict__ tokenIds = tokenIndices + (task.expertIdx() * roundEC + task.tokenBatchStart());
-          const auto* __restrict__ slotRank = reinterpret_cast<const uint8_t*>(tokenIndices + static_cast<size_t>(E) * roundEC)
+          const auto* __restrict__ tokenIds = idBase + (task.expertIdx() * roundEC + task.tokenBatchStart());
+          const auto* __restrict__ slotRank = reinterpret_cast<const uint8_t*>(idBase + static_cast<size_t>(E) * roundEC)
             + (static_cast<size_t>(task.expertIdx()) * roundEC + task.tokenBatchStart());
-          combine<bM, bN, Arch, threads, combineMode>(S, H, workspace, tokenIds, moeOutput, tokens, task.tileSize(),
-          tileCoord, slotRank, moeOutput2);
+          combine<bM, bN, Arch, threads, combineMode>(S, H, workspace, tokenIds, out, tokens, task.tileSize(),
+          tileCoord, slotRank, out2);
         }
         break;
+        }
+        if constexpr (Pipe2) {
+          __syncthreads();
+          if (!threadIdx.x && pipe != nullptr) {
+            __threadfence();
+            atomicAdd(&pipe->completed, 1u);
+          }
         }
 #if FLASHMOE_PROJECT_TRACE
         __syncthreads(); // trace boundary includes completion by all task threads
