@@ -1,18 +1,24 @@
 /******************************************************************************
  * Wire compression for inter-node FlashMoE dispatch/return payloads.
  *
- * Layout SCALES-FIRST (put length rounded to FLASHMOE_WIRE_PUT_ALIGN, default 64):
+ * Layout SCALES-FIRST (put length rounded to FLASHMOE_WIRE_PUT_ALIGN, default 4096):
  *   float  scales[nRows]     // critical metadata in the first bytes of the put
  *   int8_t data[nRows * H]
- *   pad put length to ALIGN
+ *   pad put length to ALIGN (zero-filled)
  *
  * Decode lever after data-first short-put ~61% err on CXI (wirecomp7 / sp_oob):
  * keep fused putmem_signal_nbi + short payloadBytes; put scales at the head so
  * a truncated/corrupt tail cannot drop the scale trailer. No quiet / blocking
  * putmem / OOP→GEMM0 staging (those SEGV'd on CXI).
  *
+ * ALIGN=4096: CXI/Slingshot short RMA at 64B align still showed ~61% err while
+ * full-window puts of the same packed prefix were err=0 (wirecomp5r). Rounding
+ * the put end to 4KiB keeps putBytes << full bf16 (still authentic) while
+ * matching common NIC page/MTU-ish boundaries.
+ *
  * In-place pack: (1) chunked data-first int8 into prefix (proven safe),
- * (2) high→low shift int8 up by scaleBytes, (3) write scales at front.
+ * (2) high→low shift int8 up by scaleBytes, (3) write scales at front,
+ * (4) zero pad to payloadBytes.
  ******************************************************************************/
 #ifndef FLASHMOE_WIRE_COMPRESS_CUH
 #define FLASHMOE_WIRE_COMPRESS_CUH
@@ -31,7 +37,7 @@
 #define FLASHMOE_WIRE_COMPRESS_RETURN FLASHMOE_WIRE_COMPRESS
 #endif
 #ifndef FLASHMOE_WIRE_PUT_ALIGN
-#define FLASHMOE_WIRE_PUT_ALIGN 64u
+#define FLASHMOE_WIRE_PUT_ALIGN 4096u
 #endif
 
 namespace flashmoe::wire {
@@ -235,6 +241,14 @@ void quantizeCta(Element* __restrict__ buf,
   auto* __restrict__ scalesOut = reinterpret_cast<float*>(i8);
   for (unsigned r = threadIdx.x; r < nRows; r += threads) {
     scalesOut[r] = scaleSmem[r];
+  }
+  __syncthreads();
+
+  // (4) Zero pad to aligned put length so CXI does not ship stale tail bytes.
+  const size_t putLen = payloadBytes(nRows, H);
+  const size_t rawEnd = dataOff + nElem;
+  for (size_t idx = rawEnd + threadIdx.x; idx < putLen; idx += threads) {
+    i8[idx] = 0;
   }
   __syncthreads();
 }
