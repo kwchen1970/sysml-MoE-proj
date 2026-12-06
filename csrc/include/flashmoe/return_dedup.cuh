@@ -77,13 +77,14 @@ namespace flashmoe::dedup {
     auto* gather = dd.retGather + (static_cast<size_t>(rn) * dd.epn + eNode) * roundEC * rowBytes;
     const size_t doneIdx = static_cast<size_t>(rn) * dd.epn + eNode;
 
-    // Always use NVSHMEM RMA (not nvshmem_ptr deref). Direct peer mapped stores of
-    // retGather/retDone illegally faulted on Perlmutter multi-node (g8/g16) even for
-    // same-node mirrors under libfabric; putmem/atomic_set are the safe path.
+    // NVSHMEM RMA only (nvshmem_ptr stores illegally faulted on Perlmutter+libfabric).
+    // Done flag is a putmem of uint32=1 so wait_until on the mirror observes it even
+    // when intra-node atomics are unavailable under the CPU proxy path.
     if (!threadIdx.x) {
+      const uint32_t one = 1U;
       nvshmem_putmem_nbi(gather, src, static_cast<size_t>(routed) * rowBytes, mirrorGlobalPe);
+      nvshmem_putmem_nbi(dd.retDone + doneIdx, &one, sizeof(uint32_t), mirrorGlobalPe);
       nvshmem_quiet();
-      nvshmem_uint32_atomic_set(dd.retDone + doneIdx, 1U, mirrorGlobalPe);
     }
     __syncthreads();
   }
@@ -130,19 +131,18 @@ namespace flashmoe::dedup {
       return;
     }
 
-    // Wait for each expert with work; per-expert flags avoid expect/counter races.
+    // Wait for each expert with work via NVSHMEM wait_until (plain CUDA atomics do
+    // not reliably observe nvshmem_uint32_atomic_set from peer PEs — caused g8/g16 hang).
     if (!threadIdx.x) {
       for (int e = 0; e < dd.epn; ++e) {
         if (meta[e] == 0) continue;
         uint32_t* donePtr = dd.retDone + static_cast<size_t>(rn) * dd.epn + e;
-        while (cuda::atomic_ref<uint32_t, cuda::thread_scope_system>{*donePtr}
-                 .load(cuda::memory_order_acquire) == 0U) {}
+        nvshmem_uint32_wait_until(donePtr, NVSHMEM_CMP_NE, 0U);
       }
-      __threadfence_system();
       for (int e = 0; e < dd.epn; ++e) {
         if (meta[e] == 0) continue;
-        cuda::atomic_ref<uint32_t, cuda::thread_scope_system>{
-          dd.retDone[static_cast<size_t>(rn) * dd.epn + e]}.store(0U, cuda::memory_order_relaxed);
+        nvshmem_uint32_atomic_set(dd.retDone + static_cast<size_t>(rn) * dd.epn + e,
+                                  0U, nvshmem_my_pe());
       }
     }
     __syncthreads();
