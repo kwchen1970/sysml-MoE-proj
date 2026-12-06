@@ -450,3 +450,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:41,wirecomp,ctadeq,7ec57a1,62728886,build,wirecomp11,,,0,built,CTA_DEQUANT+short-fused
 2026-12-05 23:41,wirecomp,ctadeq,7ec57a1,62729167,g8,wirecomp11,,,0,running,vs DEDUPF5E32
 2026-12-05 23:41,wirecomp,STATUS,recvquiet,FAIL_NUM,g8,still_fixing,0.501,61.3,8,fail_numerics,8 levers ~61%; ctadeq in flight
+2026-12-05 23:45,wirecomp,ctadeq,7ec57a1,62729167,g8:4096:32,wirecomp11,,,0,fail_hang,WIRE_FAIL r1; srun killed/hang after keep
+2026-12-05 23:45,wirecomp,ctadeq,7ec57a1,62728887,g16,wirecomp11,,,0,cancelled,hang sibling
+2026-12-05 23:45,wirecomp,checksum,7f3c76a,-,code,checksum,,,0,coded,WIRE_CHK send+recv FNV for CXI payload integrity
