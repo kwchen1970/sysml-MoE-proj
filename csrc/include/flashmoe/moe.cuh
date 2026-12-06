@@ -213,7 +213,7 @@ namespace flashmoe::moe
       static_assert(subscriberCount > 0 && subscriberCount % WARP_SIZE == 0);
       os::start<topo, subscriberCount, threads, bM, Config::PSS::value, DataType>(flashWorkspace,
         kArgs.expertCounts, symHeap, ctx, kArgs.EC,kArgs.I / bN0, kArgs.H / bN1, dispatchBlocks,
-        kArgs.E, kArgs.I, processors);
+        kArgs.E, kArgs.I, processors, ctx.dd.returnDedup != 0);
       FLASHMOE_TRACE_FINISH();
       return;
     }

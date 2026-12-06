@@ -73,7 +73,8 @@ namespace flashmoe::os
              const int& tilesN0, const int& tilesN1,
              const int& dispatchBlocks,
              const int& E, const int& I,
-             const uint& processors) {
+             const uint& processors,
+             const bool returnDedup = false) {
     const auto stateNumber = ctx.stateNumbers[blockIdx.x];
     // assert(processors >= dispatchBlocks)
     const auto ecTilesM = cute::ceil_div(EC, bM);
@@ -163,7 +164,7 @@ namespace flashmoe::os
     // signals remote combine flags — skip those experts in taskBound + flag mask or the
     // subscriber spins forever (and any racing decode of stale flags can illegal-address).
     const bool fuseCombine = (topo == Topology::NVLINK_ONLY) && (ctx.world <= 1);
-    const bool retDedup = ctx.dd.returnDedup != 0;
+    const bool retDedup = returnDedup;
     if (!fuseCombine) {
       for (uint i = threadIdx.x; i < E; i += threads) {
         if (retDedup && eL[i].isRemote) {
