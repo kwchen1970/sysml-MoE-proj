@@ -1,17 +1,19 @@
 /******************************************************************************
  * Wire compression for inter-node FlashMoE dispatch/return payloads.
  *
- * Layout (contiguous, 64 B aligned put size):
+ * Layout (contiguous scales; 64 B aligned put size only):
  *   int8_t data[nRows * H]
- *   pad to 64 B
- *   float  scales[nRows]     // per-row absmax / 127
- *   pad put length to 64 B
+ *   float  scales[nRows]     // per-row absmax / 127  (immediately after int8)
+ *   zero-pad put length to 64 B
+ *
+ * Do NOT insert mid-payload pad between int8 and scales — that shifted the
+ * trailer vs wirecomp5r/7 decode and correlated with ~61% isclose miss.
  *
  * GEMM/combine still see bf16: cast at put (quantize) and after get (dequant).
  * Compile with -DFLASHMOE_WIRE_COMPRESS=1. NVLink / local paths are untouched.
  *
- * Return short-put path: out-of-place quantize into GEMM0 staging + blocking
- * fused nvshmem_putmem_signal at payloadBytes (never full bf16).
+ * Return short-put path: out-of-place quantize into GEMM0 staging + fused
+ * nvshmem_putmem_signal_nbi at payloadBytes (never full bf16).
  * Split signal_op (quiet/blocking putmem/nbi+fence) SEGV'd on CXI return hop.
  *
  * In-place bf16↔int8 aliases the same bytes: int8[idx] clobbers Element[idx/2].
@@ -57,29 +59,27 @@ constexpr bool returnEnabled() {
   return FLASHMOE_WIRE_COMPRESS_RETURN != 0;
 }
 
-/// Byte offset of the scales[] array: int8 payload rounded up to 64 B.
+/// Scales sit immediately after int8 (wirecomp5r/7). No mid-payload pad.
 __host__ __device__ __forceinline__
 constexpr size_t scaleOffsetBytes(const unsigned nRows, const unsigned H) {
-  const size_t nElem = static_cast<size_t>(nRows) * static_cast<size_t>(H);
-  return (nElem + 63u) & ~static_cast<size_t>(63);
+  return static_cast<size_t>(nRows) * static_cast<size_t>(H);
 }
 
 __host__ __device__ __forceinline__
 constexpr size_t payloadBytes(const unsigned nRows, const unsigned H) {
   const size_t raw = scaleOffsetBytes(nRows, H)
                    + static_cast<size_t>(nRows) * sizeof(float);
-  // 64 B: CXI/Slingshot put lengths are happier at cache-line granularity;
-  // 16 B left some EC residues misaligned and correlated with ~63% isclose miss.
+  // 64 B put-length align only (CXI). Trailer pad is zeroed explicitly.
   return (raw + 63u) & ~static_cast<size_t>(63);
 }
 
 
-/// OOP short put: blocking fused putmem_signal (no separate signal_op).
-/// signal_op paths SEGV'd on CXI return hop (wirecomp8/8b/9).
+/// OOP short put: fused putmem_signal_nbi (no separate signal_op).
+/// signal_op / quiet / blocking-putmem paths SEGV'd on CXI return hop.
 __device__ __forceinline__
 void putMemThenSignal(void* dst, const void* src, const size_t bytes,
                       uint64_t* sig, const uint64_t val, const int pe) {
-  nvshmem_putmem_signal(dst, src, bytes, sig, val, NVSHMEM_SIGNAL_SET, pe);
+  nvshmem_putmem_signal_nbi(dst, src, bytes, sig, val, NVSHMEM_SIGNAL_SET, pe);
 }
 
 __host__ __device__ __forceinline__
@@ -157,17 +157,13 @@ void quantizeCtaTo(const Element* __restrict__ src,
     i8[idx] = static_cast<int8_t>(qi);
   }
   __syncthreads();
-  // Zero pad between int8 and 64 B-aligned scales (and trailing put pad).
-  for (size_t idx = nElem + threadIdx.x; idx < scaleOff; idx += threads) {
-    i8[idx] = 0;
-  }
-  __syncthreads();
 
   auto* __restrict__ scalesOut = reinterpret_cast<float*>(i8 + scaleOff);
   for (unsigned r = threadIdx.x; r < nRows; r += threads) {
     scalesOut[r] = scaleSmem[r];
   }
   __syncthreads();
+  // Explicit zero pad of trailing putBytes beyond scales (inside put length).
   const size_t putLen = payloadBytes(nRows, H);
   for (size_t idx = scaleOff + static_cast<size_t>(nRows) * sizeof(float) + threadIdx.x;
        idx < putLen; idx += threads) {
@@ -225,13 +221,16 @@ void quantizeCta(Element* __restrict__ buf,
     __syncthreads();
   }
 
-  for (size_t idx = nElem + threadIdx.x; idx < scaleOff; idx += threads) {
-    i8[idx] = 0;
-  }
-  __syncthreads();
   auto* __restrict__ scalesOut = reinterpret_cast<float*>(i8 + scaleOff);
   for (unsigned r = threadIdx.x; r < nRows; r += threads) {
     scalesOut[r] = scaleSmem[r];
+  }
+  __syncthreads();
+  // Explicit zero pad of trailing putBytes beyond scales (inside put length).
+  const size_t putLen = payloadBytes(nRows, H);
+  for (size_t idx = scaleOff + static_cast<size_t>(nRows) * sizeof(float) + threadIdx.x;
+       idx < putLen; idx += threads) {
+    i8[idx] = 0;
   }
   __syncthreads();
 }

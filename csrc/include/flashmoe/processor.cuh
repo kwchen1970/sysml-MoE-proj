@@ -478,7 +478,7 @@ namespace flashmoe::processor
                 };
                 const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
                 if constexpr (wire::returnEnabled()) {
-                  // OOP short put + blocking fused putmem_signal (signal_op SEGVs).
+                  // OOP short put + fused putmem_signal_nbi (split signal_op SEGVs).
                   wire::putMemThenSignal(task.rcData + symOffset, putSrc, putBytes,
                                          task.flags, sigPayload, task.pe());
                 } else {
