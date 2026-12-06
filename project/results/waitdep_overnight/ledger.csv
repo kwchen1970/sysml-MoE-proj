@@ -432,3 +432,5 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:29,wirecomp,rdzv0_sf,30114a4,62728065,g8:4096:32,rdzv0_sf,181.735,61.403,2,fail_numerics,scales_first+rdzv still ~61%
 2026-12-05 22:29,wirecomp,wirecomp11,7ec57a1,62728886,build,wirecomp11,,,0,building,CTA_DEQUANT+short-fused
 2026-12-05 22:29,wirecomp,wirecomp11,7ec57a1,62728887,g16:4096:32,wirecomp11,,,0,submitted,afterok regular
+2026-12-05 23:30,wirecomp,recvquiet,a870c47,62728835,build,recvquiet,,,1,fail_build,dirty matx CPM cache in cloned repo
+2026-12-05 23:30,wirecomp,recvquiet,a870c47,62728836,g8,recvquiet,,,0,cancelled,build failed
