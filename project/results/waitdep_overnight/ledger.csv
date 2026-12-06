@@ -108,3 +108,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722437,g1/g4:4096:32,wirecomp7,,,0,submitted,short-return gate
 2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722439,g8:4096/8192/16384:32,wirecomp7,,,0,submitted,short-return vs DEDUPF5E32 REPS=5
 2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,wirecomp7,,,0,submitted,short-return vs DEDUPF5E32 REPS=5
+2026-12-05 20:35,wirecomp,wirecomp8,2226d7a,62724099,g8:4096/8192/16384:32,wirecomp8,,,0,submitted,vs DEDUPF5E32 RETURN-only OOP+quiet+trailer short put
+2026-12-05 20:35,wirecomp,wirecomp8,2226d7a,62724100,g16:4096:32,wirecomp8,,,0,submitted,vs DEDUPF5E32 RETURN-only OOP+quiet+trailer short put
+2026-12-05 20:35,wirecomp,wirecomp8,2226d7a,NOTE,cert,sshproxy,,,0,cert_until,Dec 6 17:18 America/New_York
+2026-12-05 20:32,wirecomp,wrong_bin,wirecomp_shortput,62723820/822,g8/g16,cancelled,,,0,cancelled,mislabeled bt-wc8 used old shortput bin; replaced by 62724099/100
