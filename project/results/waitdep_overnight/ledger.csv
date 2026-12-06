@@ -434,3 +434,5 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:29,wirecomp,wirecomp11,7ec57a1,62728887,g16:4096:32,wirecomp11,,,0,submitted,afterok regular
 2026-12-05 23:30,wirecomp,recvquiet,a870c47,62728835,build,recvquiet,,,1,fail_build,dirty matx CPM cache in cloned repo
 2026-12-05 23:30,wirecomp,recvquiet,a870c47,62728836,g8,recvquiet,,,0,cancelled,build failed
+2026-12-05 23:30,wirecomp,recvquiet,a870c47,62728907,build,recvquiet,,,0,submitted,rebuild wipe matx cache
+2026-12-05 23:30,wirecomp,recvquiet,a870c47,62728908,g8:4096:32,recvquiet,,,0,submitted,afterok rebuild vs DEDUPF5E32
