@@ -427,8 +427,10 @@ namespace flashmoe {
         CHECK_CUDA(cudaMemsetAsync(f8p.flushState, 0, sizeof(uint32_t) * nLx, stream));
         CHECK_CUDA(cudaMemsetAsync(f8p.stallCount, 0, sizeof(uint32_t) * nLx, stream));
         if (f8p.mode >= 2) {
-          const size_t aElems = static_cast<size_t>(nLx) * 2u * roundEC * args.tokenDim;
-          const size_t cElems = static_cast<size_t>(nLx) * 2u * roundEC * args.ffnIntermediateSize;
+          const size_t aElems = static_cast<size_t>(nLx) * static_cast<size_t>(fuse8::MAX_PAIRS) *
+            2u * roundEC * args.tokenDim;
+          const size_t cElems = static_cast<size_t>(nLx) * static_cast<size_t>(fuse8::MAX_PAIRS) *
+            2u * roundEC * args.ffnIntermediateSize;
           CHECK_CUDA(cudaMallocAsync(&f8p.gatherA, aElems * args.elementBytes, stream));
           CHECK_CUDA(cudaMallocAsync(&f8p.gatherC, cElems * args.elementBytes, stream));
           CHECK_CUDA(cudaMallocAsync(&f8p.pairM0, sizeof(uint16_t) * nLx, stream));

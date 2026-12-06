@@ -336,18 +336,23 @@ namespace flashmoe::processor
         // shared -> registers
         switch (const auto task = currentTask; task.getTaskType()) {
         case TaskType::GEMM0: {
+          // Gathered pairs pack M0 in the high 16 bits of M; the low half is M0+M1.
+          const bool gathered = task.ingredients.isPeerRemote == fuse8::GATHERED;
+          const unsigned packedM = task.M();
+          const unsigned gemmM = gathered ? (packedM & 0xFFFFu) : packedM;
+          const unsigned splitM0 = gathered ? (packedM >> 16) : 0u;
           const auto* aP = reinterpret_cast<const Element*>(task.aData);
           const auto* bP = expertUpWeights + expertWeightSize * task.localExpertIdx();
           auto* __restrict__ cP = reinterpret_cast<Element*>(task.cData[0]);
           const auto* __restrict__ biasP = biasUp + static_cast<size_t>(I) * task.localExpertIdx();
           if constexpr (mt == MLPMatmulType::vanilla) {
-            fGET<TileGEMM0, Activation>(workspace, aP, bP, cP, biasP, task.M(), I, H, task.tileIdx);
+            fGET<TileGEMM0, Activation>(workspace, aP, bP, cP, biasP, static_cast<int>(gemmM), I, H, task.tileIdx);
           }
           else {
             const auto* bPv = expertUpVWeights + expertWeightSize * task.localExpertIdx();
             const auto* __restrict__ biasPv = biasUpV + static_cast<size_t>(I) * task.localExpertIdx();
             fGET_gated<TileGEMM0, Activation>(workspace, aP, bP, bPv, cP, biasP, biasPv,
-              swishAlpha, swishBeta, task.M(), I, H, task.tileIdx);
+              swishAlpha, swishBeta, static_cast<int>(gemmM), I, H, task.tileIdx);
           }
           __syncthreads();
           if (!threadIdx.x) {
@@ -363,14 +368,14 @@ namespace flashmoe::processor
           if (enqueue) {
             auto* __restrict__ tQ = pA.ptQ + (task.syncIdx * tilesN1);
             // BT-FUSE-8 Phase B: gathered GEMM0 → peer-local GEMM1 halves (shared weight stream).
-            if (task.ingredients.isPeerRemote == fuse8::GATHERED) {
+            if (gathered) {
               constexpr int bMG0 = cute::get<0>(typename TileGEMM0::TileShape{});
               const auto gatheredRow = task.tileIdx / tilesN0;
-              const auto M0 = pA.fuse8M0 != nullptr ? pA.fuse8M0[task.localExpertIdx()] : 0u;
+              const auto M0 = splitM0;
               const auto tilesM0 = M0 / static_cast<uint>(bMG0);
               const bool half1 = gatheredRow >= tilesM0;
               const auto localRow = half1 ? gatheredRow - tilesM0 : gatheredRow;
-              const auto localM = half1 ? (task.M() - M0) : M0;
+              const auto localM = half1 ? (gemmM - M0) : M0;
               auto ingredients = task.ingredients;
               ingredients.taskType = TaskType::GEMM1;
               ingredients.M = localM;
