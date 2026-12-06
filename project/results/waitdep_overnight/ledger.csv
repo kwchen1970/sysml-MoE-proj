@@ -476,3 +476,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:40,wirecomp,wirecomp12,1a7dbdc,62731386,g16:4096:32,wirecomp12,217.584,5.381,3,fail_numerics,peer-dequant ratio=0.501; g16 residual~5.35%
 2026-12-05 23:40,wirecomp,wirecomp13,08f7c00,62732390,build,wirecomp13,,,0,build_ok,peer+dual-put
 2026-12-05 23:40,wirecomp,wirecomp13,08f7c00,62732391,g8:4096:32,wirecomp13,,,0,running,debug
+2026-12-05 23:46,wirecomp,wirecomp13,08f7c00,62732391,g8:4096:32,wirecomp13,195.189,3.744,3,fail_numerics,peer+dual same ~3.65%; dual no help on residual
+2026-12-05 23:46,wirecomp,wirecomp14,dc4a621,62733046,build,wirecomp14,,,0,building,CTA nanosleep peer dequant
+2026-12-05 23:46,wirecomp,wirecomp14,dc4a621,62733047,g8:4096:32,wirecomp14,,,0,submitted,afterok
+2026-12-05 23:46,wirecomp,wirecomp14,dc4a621,62733048,g16:4096:32,wirecomp14,,,0,submitted,afterok
