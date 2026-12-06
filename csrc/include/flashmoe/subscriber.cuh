@@ -417,16 +417,7 @@ namespace flashmoe::subscriber
                   __trap();
                 }
                 const auto tokenIdx = sigPayload.batchIdx * bM;
-                if constexpr (wire::returnEnabled()) {
-                  // Return put dest is <1,1>(expertPeer, lex) — same index combine uses
-                  // via task.epRank()==peerIdx. Using args.epRank (home) dequants the
-                  // wrong slab and leaves int8 garbage where combine reads (~33% err).
-                  float scaleScratch[bM];
-                  auto* row = reinterpret_cast<Element*>(
-                    symHeap.advance<1, 1>(lookup.epRank, lookup.localExpertIndex, tokenIdx));
-                  wire::dequantGroup<Element>(row, scaleScratch,
-                    sigPayload.tokensM, args.H, /*lane=*/0, /*stride=*/1);
-                }
+                // Return dequant is CTA-parallel in processor combine (not serial here).
                 Ingredients ingredients{};
                 ingredients.expertIdx = expertIdx;
                 ingredients.M = tokenIdx;
@@ -497,13 +488,6 @@ namespace flashmoe::subscriber
                   __trap();
                 }
                 const auto tokenIdx = sigPayload.batchIdx * bM;
-                if constexpr (wire::returnEnabled()) {
-                  float scaleScratch[bM];
-                  auto* row = reinterpret_cast<Element*>(
-                    symHeap.advance<1, 1>(lookup.epRank, lookup.localExpertIndex, tokenIdx));
-                  wire::dequantGroup<Element>(row, scaleScratch,
-                    sigPayload.tokensM, args.H, /*lane=*/0, /*stride=*/1);
-                }
                 Ingredients ingredients{};
                 ingredients.expertIdx = expertIdx;
                 ingredients.M = tokenIdx;
