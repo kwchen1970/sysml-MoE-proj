@@ -440,3 +440,5 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:30,wirecomp,wirecomp8e,399199d,62728400,g8:4096/8192/16384:32,wirecomp8e,,SEGV,0,fail_crash,twin confirm SEGV
 2026-12-05 22:30,wirecomp,wirecomp8f,8314ba6,62728608,build,wirecomp8f,,,0,building,symheap OOP port (same as oop_sym)
 2026-12-05 22:30,wirecomp,STATUS,shortput,CERT,g8,still_fixing,0.501,61,8,fail_numerics,OOP/contig/nbi done; short put still ~61%; g16 churn; cert 2026-12-06 17:18 ET
+2026-12-05 22:35,wirecomp,wirecomp8f,8314ba6,62728608,build,wirecomp8f,,,1,ok,BUILD_OK symheap OOP bin
+2026-12-05 22:35,wirecomp,oop_sym,2f66134,62728591,g8:8192:32,oop_sym,197.950,61.234,4,fail_numerics,ratio=0.501 err~61% still_fixing
