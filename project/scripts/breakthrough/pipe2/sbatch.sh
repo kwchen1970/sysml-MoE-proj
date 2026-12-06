@@ -14,7 +14,7 @@
 #SBATCH -o /pscratch/sd/r/rmf253/moe-exp/bt/pipe2/out/bt-pipe2-%j.out
 # Two independent microbatches in one FlashMoE launch.
 # 8 GPU only: single-batch control, then BT_PIPE2=1.
-# Each srun is killed at 5 minutes so a scheduler hang cannot spin to the walltime.
+# Each srun is killed at 2 minutes. The device watchdog traps a hang in about 2 seconds and prints the counters.
 
 set -euo pipefail
 ROOT=/pscratch/sd/r/rmf253/moe-exp/bt/pipe2/repo
@@ -62,7 +62,7 @@ run_one() {
   log="${OUT}/${SLURM_JOB_ID:-manual}_${tag}.log"
   echo "=== ${tag} ngpu=${ngpu} pipe=${pipe} transport=${NVSHMEM_REMOTE_TRANSPORT} ==="
   set +e
-  timeout --signal=TERM 300 srun --overlap --mpi=cray_shasta \
+  timeout --signal=TERM 120 srun --overlap --mpi=cray_shasta \
     -N "$nodes" -n "$ngpu" --ntasks-per-node="$gpn" \
     --gpus-per-node="$gpn" --gpu-bind=none -c 8 \
     env CUDA_VISIBLE_DEVICES="$cvd" BT_PIPE2="${BT_PIPE2:-}" \

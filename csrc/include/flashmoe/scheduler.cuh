@@ -560,15 +560,16 @@ namespace flashmoe::scheduler
       }
     }
     bool pipeAdmitted = false;
-    uint pipeStallSched = 0;
-    unsigned long long pipeStallClk = 0;
+    // Absolute deadline from the first Pipe2 sweep. Armed before dispatch0
+    // reaches its target and still armed after admit. A few seconds with no
+    // exit is a hang for this kernel; the printf names the stuck counters.
+    unsigned long long pipeStartClk = 0;
     if constexpr (!Pipe2) {
       (void)pipe;
       (void)pipeDispatchBlocks;
       (void)pipeSubscriberWarps;
       (void)pipeAdmitted;
-      (void)pipeStallSched;
-      (void)pipeStallClk;
+      (void)pipeStartClk;
     }
     if (!ranAffinity) while (scheduled < tTB || (Pipe2 && !pipeAdmitted)) {
       if constexpr (Pipe2) {
@@ -615,41 +616,42 @@ namespace flashmoe::scheduler
         uint trapDone = 0;
         uint trapD0 = 0;
         uint trapS0 = 0;
-        if (!pipeAdmitted && threadIdx.x == 0 && pipe != nullptr) {
+        uint trapPhase = 0;
+        if (threadIdx.x == 0 && pipe != nullptr) {
           cuda::atomic_ref<uint, cuda::thread_scope_device> d0r{pipe->dispatch0};
           cuda::atomic_ref<uint, cuda::thread_scope_device> s0r{pipe->stage0};
           cuda::atomic_ref<uint, cuda::thread_scope_device> pub{pipe->published};
           cuda::atomic_ref<uint, cuda::thread_scope_device> comp{pipe->completed};
+          cuda::atomic_ref<uint, cuda::thread_scope_device> ph{pipe->phase};
           const uint d0 = d0r.load(cuda::memory_order_acquire);
           const uint s0 = s0r.load(cuda::memory_order_acquire);
           trapPub = pub.load(cuda::memory_order_acquire);
           trapDone = comp.load(cuda::memory_order_acquire);
           trapD0 = d0;
           trapS0 = s0;
-          if (d0 == pipeDispatchBlocks && s0 == pipeSubscriberWarps && readyGemm == 0) {
+          trapPhase = ph.load(cuda::memory_order_acquire);
+          if (!pipeAdmitted && d0 == pipeDispatchBlocks && s0 == pipeSubscriberWarps && readyGemm == 0) {
             if (pipe->extraBound == 0) {
               doTrap = 1;
             }
             else {
               atomicAdd_block(taskBound, pipe->extraBound);
               __threadfence_block();
-              cuda::atomic_ref<uint, cuda::thread_scope_device> ph{pipe->phase};
               ph.store(1u, cuda::memory_order_release);
+              trapPhase = 1;
               doAdmit = 1;
+              printf("pipe2: admit scheduled=%u bound=%u published=%u completed=%u dispatch0=%u/%u stage0=%u/%u\n",
+                scheduled, tTB, trapPub, trapDone, d0, pipeDispatchBlocks, s0, pipeSubscriberWarps);
             }
           }
-          // Dispatch is finished and nothing new is being scheduled. Do not
-          // wait for scheduled >= taskBound: combine tiles keep that false
-          // through the return wait.
-          if (doAdmit == 0 && doTrap == 0 && d0 == pipeDispatchBlocks && pipeDispatchBlocks != 0) {
-            const unsigned long long now = clock64();
-            if (pipeStallClk == 0 || scheduled != pipeStallSched) {
-              pipeStallSched = scheduled;
-              pipeStallClk = now;
-            }
-            else if (now - pipeStallClk > 15000000000ull) {
-              doTrap = 2;
-            }
+          // Armed from the first sweep, including after admit and before
+          // dispatch0 reaches its target. ~2 s of SM clocks with no exit.
+          const unsigned long long now = clock64();
+          if (pipeStartClk == 0) {
+            pipeStartClk = now;
+          }
+          else if (doTrap == 0 && now - pipeStartClk > 4000000000ull) {
+            doTrap = 2;
           }
         }
         doAdmit = __shfl_sync(0xffffffff, doAdmit, 0);
@@ -660,10 +662,12 @@ namespace flashmoe::scheduler
               printf("pipe2: extraBound is 0\n");
             }
             else {
-              printf("pipe2: batch1 was not admitted scheduled=%u bound=%u published=%u completed=%u dispatch0=%u stage0=%u\n",
-                scheduled, tTB, trapPub, trapDone, trapD0, trapS0);
+              printf("pipe2: stuck admitted=%u phase=%u scheduled=%u bound=%u readyGemm=%u published=%u completed=%u dispatch0=%u/%u stage0=%u/%u\n",
+                static_cast<uint>(pipeAdmitted), trapPhase, scheduled, tTB, readyGemm,
+                trapPub, trapDone, trapD0, pipeDispatchBlocks, trapS0, pipeSubscriberWarps);
             }
           }
+          __syncwarp();
           __trap();
         }
         if (doAdmit) {
