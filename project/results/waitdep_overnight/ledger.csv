@@ -118,9 +118,46 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:8192:32,wirecomp7,199.771,61.780,5,fail_numerics,
 2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,dedupf5e32,10.598,0.000,5,ok,
 2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,wirecomp7,309.936,66.339,5,fail_numerics,
+<<<<<<< HEAD
 2026-12-05 20:32,wirecomp,wirecomp9,shortput-decode-fix,PENDING,g1/g4:4096:32,wirecomp9,,,0,submitted,OOP+quiet+scaleOffset short-put vs DEDUPF5E32
 2026-12-05 20:32,wirecomp,wirecomp9,shortput-decode-fix,PENDING,g8:4096/8192/16384:32,wirecomp9,,,0,submitted,OOP+quiet+scaleOffset short-put vs DEDUPF5E32
 2026-12-05 20:32,wirecomp,wirecomp9,shortput-decode-fix,PENDING,g16:4096:32,wirecomp9,,,0,submitted,OOP+quiet+scaleOffset short-put vs DEDUPF5E32
 2026-12-05 20:45,wirecomp,wirecomp9,1a44032,62724584,g1/g4:4096:32,wirecomp9,,,0,submitted,gate (quiet-based; supersede)
 2026-12-05 20:45,wirecomp,wirecomp9,1a44032,62724585,g8,wirecomp9,,,0,submitted,quiet-based; supersede with blocking
 2026-12-05 20:45,wirecomp,wirecomp9,1a44032,62724586,g16,wirecomp9,,,0,submitted,quiet-based; supersede with blocking
+=======
+2026-12-05 20:21,retdedup,retdedup7,2cac27b,62721741,g16:4096:32,fuse5,4.940,0.000,5,ok,
+2026-12-05 20:21,retdedup,retdedup7,2cac27b,62721741,g16:4096:32,retdedup,7.321,0.026,5,ok_slow,1.48x slower; MANDATE_B no-gain g8+g16 err<=0.25
+2026-12-05 20:22,retdedup,retdedup7,2cac27b,LANE,g8+g16,retdedup,,,0,proven_no_gain,overnight drive closed lane; err<=0.037 but slower — stop GPU
+2026-12-05 20:33,wirecomp,shortput,96ced12,62723652,g8:4096:32,fuse5,2.644,0.000,3,ok,redundant confirm
+2026-12-05 20:33,wirecomp,shortput,96ced12,62723652,g8:4096:32,wirecomp_shortput,161.396,61.285,2,fail_numerics,err~61%; later reps WIRE_FAIL
+2026-12-05 20:34,wirecomp,shortput,96ced12,62723654,g16:4096:32,fuse5,4.830,0.000,3,ok,
+2026-12-05 20:34,wirecomp,shortput,96ced12,62723654,g16:4096:32,wirecomp_shortput,,,0,fail_crash,WIRE_FAIL all reps
+2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724099,g8:4096:32,keep,2.705,0.000,2,ok,OOP+quiet+split-sig
+2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724099,g8:4096:32,wirecomp8,,,0,fail_crash,segfault on srun — still fixing
+2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724100,g16:4096:32,keep,4.636,0.000,1,ok,
+2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724100,g16:4096:32,wirecomp8,,,0,fail_crash,WIRE_FAIL — still fixing
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724542,g8:4096:32,keep,2.638,0.000,3,ok,align=4096 quiet+signal
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724542,g8:4096:32,wirecomp8k,,,0,fail_crash,SEGV all ranks; quiet path same as 2226d7a
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724543,g8:4096:32,keep,2.600,0.000,3,ok,dup g8 sweep
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724543,g8:4096:32,wirecomp8k,,,0,fail_crash,SEGV all ranks
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724544,g16:4096:32,keep,4.731,0.000,3,ok,
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724544,g16:4096:32,wirecomp8k,,,0,fail_crash,SEGV all ranks; quiet+align4096 no fix
+2026-12-05 20:45,wirecomp,wirecomp9,b24014a,CANCEL,g8+g16,wirecomp9,,,0,cancelled,cancelled quiet-bin jobs 62724584/585/586 before SEGV
+2026-12-05 20:20,wirecomp,shortput,96ced12,62722641,g8:4096/8192/16384,wirecomp_shortput,,,0,cancelled,CANCELLED before start (Priority); superseded
+2026-12-05 20:20,wirecomp,shortput,96ced12,62722643,g16:4096:32,wirecomp_shortput,,,0,cancelled,CANCELLED before start (Priority); superseded
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722439,g8:4096:32,keep,2.745,0.000,5,ok,DEDUPF5E32 keep med~2.75
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722439,g8:4096:32,wirecomp7,186.421,61.470,5,fail_numerics,ratio=0.501 short-put ~61% err vs keep
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722439,g8:8192:32,wirecomp7,199.207,61.780,5,fail_numerics,ratio=0.501
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,wirecomp7,297.007,66.339,5,fail_numerics,ratio=0.501
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,wirecomp7,194.473,83.889,5,fail_numerics,ratio~0.5 ~83% err
+2026-12-05 20:35,wirecomp,wirecomp8,2425f59,62723652,g8:4096:32,wirecomp8,161.397,61.285,2,fail_numerics,in-place+quiet ratio=0.501; later reps WIRE_FAIL/SEGV
+2026-12-05 20:35,wirecomp,wirecomp8,2425f59,62723654,g16:4096:32,wirecomp8,,,0,segfault,all ranks SEGV on quiet path
+2026-12-05 20:50,wirecomp,oop_sig,b24014a,62725102,build,wirecomp_oop_sig,,,0,building,GPU shared build OOP+blocking-putmem
+2026-12-05 20:58,wirecomp,wirecomp9,b24014a,62725403,g8:4096/8192/16384:32,wirecomp9,,,0,submitted,OOP+blocking putmem vs DEDUPF5E32 REPS=5
+2026-12-05 20:58,wirecomp,wirecomp9,b24014a,62725404,g16:4096:32,wirecomp9,,,0,submitted,OOP+blocking putmem vs DEDUPF5E32 REPS=5
+2026-12-05 20:58,wirecomp,wirecomp9,b24014a,62725405,g8:4096:32,wirecomp9,,,0,submitted,debug smoke REPS=2
+2026-12-05 20:58,wirecomp,wirecomp9,b24014a,62725167,build,wirecomp9,,,0,building,GPU-node rebuild of same blocking tip
+2026-12-05 20:59,wirecomp,wirecomp9b,933d5a0/b24014a,62725418,g16:4096:32,wirecomp9b,,,0,submitted,OOP+blocking-put vs DEDUPF5E32
+2026-12-05 20:59,wirecomp,wirecomp8b,b24014a,62725406,g8:4096:32,wirecomp8b,,,0,running,peer OOP+blocking-put (same fix)
+>>>>>>> a952e2f (Ledger: wirecomp9b/8b blocking-put jobs 62725418/406/405)
