@@ -241,3 +241,10 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:23,wirecomp,wirecomp10,017aac0,62726400,g8:4096:32,wirecomp10,,,0,submitted,afterok rebuild
 2026-12-05 21:23,wirecomp,wirecomp10,017aac0,62726401,g16:4096:32,wirecomp10,,,0,submitted,afterok rebuild
 2026-12-05 21:23,wirecomp,wirecomp_sp_oob,21031f1,62726305,g4:4096:32,wirecomp_sp_oob,1.538,0.000,1,ok_idle,g4 nPuts=0 not real wire
+2026-12-05 21:24,wirecomp,wirecomp_sp_oob,21031f1,62726416,g8:4096:32,wirecomp_sp_oob,,,0,submitted,c617 measure after mass-cancel
+2026-12-05 21:24,wirecomp,wirecomp_sp_oob,21031f1,62726417,g16:4096:32,wirecomp_sp_oob,,,0,submitted,c617 measure
+2026-12-05 21:24,wirecomp,wirecomp_oop_fused,b48d450,62726418,g8:4096:32,wirecomp_oop_fused,,,0,submitted,c617 measure
+2026-12-05 21:24,wirecomp,wirecomp_oop_fused,b48d450,62726419,g16:4096:32,wirecomp_oop_fused,,,0,submitted,c617 measure
+2026-12-05 21:24,wirecomp,wirecomp10,017aac0,62726420,build,wirecomp10,,,0,building,dual-put after mass-cancel
+2026-12-05 21:24,wirecomp,wirecomp10,017aac0,62726421,g8:4096:32,wirecomp10,,,0,submitted,afterok
+2026-12-05 21:24,wirecomp,wirecomp10,017aac0,62726422,g16:4096:32,wirecomp10,,,0,submitted,afterok
