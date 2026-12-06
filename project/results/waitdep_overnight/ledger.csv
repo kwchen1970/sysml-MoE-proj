@@ -467,3 +467,9 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:51,wirecomp,STATUS,checksum,PENDING,g8,wirechk_rebuild,,,0,running,cancel storm dodged via rename; diagnose CXI vs decode
 2026-12-05 23:29,wirecomp,wirecomp12,1a7dbdc,62731384,build,wirecomp12,,,0,build_ok,peer-dequant+short-fused
 2026-12-05 23:29,wirecomp,wirecomp12,1a7dbdc,62731385,g8:4096:32,wirecomp12,201.091,3.670,3,fail_numerics,PEER FIX 61%→3.65% ratio=0.501; lat~200ms; residual>0.25
+2026-12-05 23:31,wirecomp,checksum,95f132e,62731437,build,wirechk,,,0,built,split send/recv WIRE_CHK @95f132e
+2026-12-05 23:31,wirecomp,checksum,95f132e,62731438,g8:4096:32,checksum,202.944,60.982,2,fail_numerics,ratio=0.501; sendBytes==recvBytes; sendChk!=recvChk (mod2^64)
+2026-12-05 23:31,wirecomp,STATUS,checksum,DIAG,g8,home_vs_peer,,,0,diagnosed,WIRE_CHK mismatch = home slab checksum while put/dequant need peer (wc12); NOT CXI corruption
+2026-12-05 23:31,wirecomp,wirecomp13,08f7c00,62732390,build,wirecomp13,,,0,building,peer-dequant+dual-put for residual 3.65%
+2026-12-05 23:31,wirecomp,wirecomp13,08f7c00,62732391,g8:4096:32,wirecomp13,,,0,submitted,afterok vs DEDUPF5E32
+2026-12-05 23:31,wirecomp,wirecomp13,08f7c00,62732392,g16:4096:32,wirecomp13,,,0,submitted,afterok vs DEDUPF5E32
