@@ -259,3 +259,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:28,wirecomp,wirecomp9c,ba2d2f4,62726358,g8:4096:32,keep,2.766,0.000,2,ok,nbi+fence smoke
 2026-12-05 21:29,wirecomp,wirecomp9c,ba2d2f4,62726600,g8:4096/8192/16384:32,wirecomp9c,,,0,submitted,g8 full after smoke
 2026-12-05 21:29,wirecomp,wirecomp9c,ba2d2f4,62726602,g16:4096:32,wirecomp9c,,,0,submitted,g16 full after smoke
+2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726631,build,oop_sym,,,0,building,OOP sym-heap <0,0> + fused nbi
+2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726632,g8:4096/8192/16384,oop_sym,,,0,submitted,afterok build vs DEDUPF5E32
+2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726633,g16:4096:32,oop_sym,,,0,submitted,afterok build vs DEDUPF5E32
