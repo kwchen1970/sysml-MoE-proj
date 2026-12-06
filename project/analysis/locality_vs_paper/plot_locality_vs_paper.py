@@ -69,7 +69,7 @@ def style(ax):
 
 def save(fig, path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=160)
+    fig.savefig(path, dpi=160, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
     print(path)
     if STORE_MEDIA.exists():
