@@ -191,3 +191,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:08,wirecomp,spoob,b540d94,62725770,g8q:4096:32,spoob,,,0,submitted,dep on 62725757
 2026-12-05 21:08,wirecomp,spoob,b540d94,62725771,g8:4096:32,spoob,,,0,submitted,dep on 62725757
 2026-12-05 21:08,wirecomp,spoob,b540d94,62725772,g16:4096:32,spoob,,,0,submitted,dep on 62725757
+2026-12-05 21:09,wirecomp,wirecomp10,017aac0,62725894,build,wirecomp10,,,0,building,dual-put shared_gpu build
+2026-12-05 21:09,wirecomp,wirecomp10,017aac0,62725895,g8:4096:32,wirecomp10,,,0,submitted,dual-put afterok build
+2026-12-05 21:09,wirecomp,wirecomp10,017aac0,62725896,g16:4096:32,wirecomp10,,,0,submitted,dual-put afterok build
