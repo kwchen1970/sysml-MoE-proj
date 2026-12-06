@@ -125,3 +125,11 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:19,retdedup,retdedupfix,143b879,62722405,g8:16384:32,retdedup,38.954,0.000,?,ok_slow,0.321x
 2026-12-05 20:19,retdedup,retdedupfix,143b879,62722407,g16:4096:32,fuse5,4.830,0.000,?,ok,
 2026-12-05 20:19,retdedup,retdedupfix,143b879,62722407,g16:4096:32,retdedup,7.168,0.000,?,proven_no_gain,0.674x vs fuse5 err=0 — stop lane
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722439,g8:4096:32,keep,2.738,0.000,5,ok,DEDUPF5E32
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722439,g8:4096:32,wirecomp7,188.654,61.470,5,fail_numerics,WIRE_BYTES ratio=0.501 authentic; err~61%
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722439,g8:8192:32,keep,5.227,0.000,5,ok,DEDUPF5E32
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722439,g8:8192:32,wirecomp7,199.771,61.780,5,fail_numerics,WIRE_BYTES ratio=0.501 authentic; err~61%
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,keep,10.598,0.000,5,ok,DEDUPF5E32
+2026-12-05 20:20,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,wirecomp7,309.936,66.339,5,fail_numerics,WIRE_BYTES ratio=0.501 authentic; err~61%
+2026-12-05 20:20,wirecomp,shortput,96ced12,62722641,g8:multi,wirecomp_shortput,,,0,cancelled,redundant with wirecomp7 fail; free queue for decode fix
+2026-12-05 20:20,wirecomp,shortput,96ced12,62722643,g16:4096:32,wirecomp_shortput,,,0,cancelled,redundant with wirecomp7 fail
