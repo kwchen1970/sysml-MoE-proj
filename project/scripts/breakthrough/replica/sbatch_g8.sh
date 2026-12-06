@@ -3,7 +3,7 @@
 #SBATCH -q debug
 #SBATCH -C gpu&hbm40g
 #SBATCH --job-name=bt-replica
-#SBATCH -t 00:30:00
+#SBATCH -t 00:20:00
 #SBATCH -N 2
 #SBATCH -G 8
 #SBATCH --ntasks-per-node=4
@@ -13,8 +13,8 @@
 #SBATCH --export=ALL
 #SBATCH -o /pscratch/sd/r/rmf253/moe-exp/bt/replica/out/replica-%j.out
 # Placement change, not a routing change: node-local replica of every expert.
-# g8 S=4096 H=2048 I=2048 E=32 k=2 versus the dedup keep binary, plus a 1-node
-# g4 row (replica mode is a no-op there). This allocation is 2 nodes, so no g16.
+# g8 S=4096 H=2048 I=2048 E=32 k=2 versus the dedup keep binary.
+# The replica step is capped at 5 minutes so a bookkeeping hang cannot sit until walltime.
 set -uo pipefail
 BT=/pscratch/sd/r/rmf253/moe-exp/bt
 REPL=$BT/replica
@@ -37,7 +37,7 @@ mkdir -p "$OUT"
 echo "job=${SLURM_JOB_ID:-manual} keep=$KEEP bin=$BIN" | tee "$OUT/summary.txt"
 
 run_case() {
-  local tag=$1 ngpu=$2 mode=$3
+  local tag=$1 ngpu=$2 mode=$3 limit=${4:-360}
   local nodes gpn transport
   if (( ngpu <= 4 )); then
     nodes=1
@@ -59,7 +59,7 @@ run_case() {
   local log="$OUT/${tag}.log"
   echo "=== ${tag} ngpu=${ngpu} replica=${replica} transport=${transport} ===" | tee -a "$OUT/summary.txt"
   set +e
-  timeout -k 20 360 srun --overlap --mpi=cray_shasta \
+  timeout -k 20 "$limit" srun --overlap --mpi=cray_shasta \
     -N "$nodes" -n "$ngpu" --ntasks-per-node="$gpn" \
     --gpus-per-node="$gpn" --gpu-bind=none -c 8 \
     env CUDA_VISIBLE_DEVICES=0,1,2,3 \
@@ -91,8 +91,6 @@ run_case() {
   ' "$log" | tee -a "$OUT/summary.txt"
 }
 
-run_case keep_g8 8 0
-run_case replica_g8 8 1
-run_case keep_g4 4 0
-run_case replica_g4 4 1
+run_case keep_g8 8 0 360
+run_case replica_g8 8 1 300
 echo DONE | tee -a "$OUT/summary.txt"

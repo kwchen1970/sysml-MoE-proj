@@ -177,15 +177,33 @@ namespace flashmoe {
       }
     }
 
-    const auto nlxUniform = lxIndices[0];
-    for (uint i = 0; i < E; ++i) {
-      auto pt = pelHost[i];
-      pt.nLocalExperts = lxIndices[pt.peer];
-      if (pt.nLocalExperts != nlxUniform) {
-        // may relax this later
-        throw std::runtime_error("Number of local experts should be equal across the ep group");
+    if (requireLocal) {
+      // This rank's map only names dests on its node. Other ranks stay at 0.
+      // lxIndices[0] is that empty count on every node except node 0.
+      for (uint r = 0; r < epWorld; ++r) {
+        if (lxIndices[r] != 0 && lxIndices[r] != nLx) {
+          throw std::runtime_error("BT_REPLICA: a rank hosts a local-expert count other than nLx");
+        }
       }
-      pelHost[i] = pt;
+      for (uint i = 0; i < E; ++i) {
+        auto pt = pelHost[i];
+        if (lxIndices[pt.peer] != nLx) {
+          throw std::runtime_error("BT_REPLICA: a destination does not host nLx experts");
+        }
+        pt.nLocalExperts = nLx;
+        pelHost[i] = pt;
+      }
+    } else {
+      const auto nlxUniform = lxIndices[0];
+      for (uint i = 0; i < E; ++i) {
+        auto pt = pelHost[i];
+        pt.nLocalExperts = lxIndices[pt.peer];
+        if (pt.nLocalExperts != nlxUniform) {
+          // may relax this later
+          throw std::runtime_error("Number of local experts should be equal across the ep group");
+        }
+        pelHost[i] = pt;
+      }
     }
 
     cudaMemcpyAsync(pel, pelHost.data(), sizeof(PEL) * pelHost.size(), cudaMemcpyHostToDevice, stream);
