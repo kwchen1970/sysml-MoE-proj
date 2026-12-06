@@ -118,14 +118,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:8192:32,wirecomp7,199.771,61.780,5,fail_numerics,
 2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,dedupf5e32,10.598,0.000,5,ok,
 2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,wirecomp7,309.936,66.339,5,fail_numerics,
-<<<<<<< HEAD
-2026-12-05 20:32,wirecomp,wirecomp9,shortput-decode-fix,PENDING,g1/g4:4096:32,wirecomp9,,,0,submitted,OOP+quiet+scaleOffset short-put vs DEDUPF5E32
-2026-12-05 20:32,wirecomp,wirecomp9,shortput-decode-fix,PENDING,g8:4096/8192/16384:32,wirecomp9,,,0,submitted,OOP+quiet+scaleOffset short-put vs DEDUPF5E32
-2026-12-05 20:32,wirecomp,wirecomp9,shortput-decode-fix,PENDING,g16:4096:32,wirecomp9,,,0,submitted,OOP+quiet+scaleOffset short-put vs DEDUPF5E32
-2026-12-05 20:45,wirecomp,wirecomp9,1a44032,62724584,g1/g4:4096:32,wirecomp9,,,0,submitted,gate (quiet-based; supersede)
-2026-12-05 20:45,wirecomp,wirecomp9,1a44032,62724585,g8,wirecomp9,,,0,submitted,quiet-based; supersede with blocking
-2026-12-05 20:45,wirecomp,wirecomp9,1a44032,62724586,g16,wirecomp9,,,0,submitted,quiet-based; supersede with blocking
-=======
 2026-12-05 20:21,retdedup,retdedup7,2cac27b,62721741,g16:4096:32,fuse5,4.940,0.000,5,ok,
 2026-12-05 20:21,retdedup,retdedup7,2cac27b,62721741,g16:4096:32,retdedup,7.321,0.026,5,ok_slow,1.48x slower; MANDATE_B no-gain g8+g16 err<=0.25
 2026-12-05 20:22,retdedup,retdedup7,2cac27b,LANE,g8+g16,retdedup,,,0,proven_no_gain,overnight drive closed lane; err<=0.037 but slower — stop GPU
@@ -160,4 +152,4 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:58,wirecomp,wirecomp9,b24014a,62725167,build,wirecomp9,,,0,building,GPU-node rebuild of same blocking tip
 2026-12-05 20:59,wirecomp,wirecomp9b,933d5a0/b24014a,62725418,g16:4096:32,wirecomp9b,,,0,submitted,OOP+blocking-put vs DEDUPF5E32
 2026-12-05 20:59,wirecomp,wirecomp8b,b24014a,62725406,g8:4096:32,wirecomp8b,,,0,running,peer OOP+blocking-put (same fix)
->>>>>>> a952e2f (Ledger: wirecomp9b/8b blocking-put jobs 62725418/406/405)
+2026-12-05 21:02,wirecomp,wirecomp9c,PENDING,PENDING,g8/g16,wirecomp9c,,,0,submitted,in-place+nbi+fence+signal short-put

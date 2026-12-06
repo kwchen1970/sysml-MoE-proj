@@ -10,7 +10,7 @@
  * GEMM/combine still see bf16: cast at put (quantize) and after get (dequant).
  * Compile with -DFLASHMOE_WIRE_COMPRESS=1. NVLink / local paths are untouched.
  *
- * Return short-put path: out-of-place quantize + blocking nvshmem_putmem +
+ * Return short-put path: in-place chunked quantize + putmem_nbi + fence +
  * signal_op (not fused putmem_signal). Never fall back to full bf16 put length.
  *
  * In-place bf16↔int8 aliases the same bytes: int8[idx] clobbers Element[idx/2].
@@ -78,14 +78,16 @@ constexpr size_t payloadBytes(const unsigned nRows, const unsigned H) {
   return (raw + (A - 1u)) & ~(A - 1u);
 }
 
-/// Split blocking put + signal. Fused putmem_signal_nbi + short payloadBytes
-/// → ~61% err on CXI (wirecomp6r/7). Device nvshmem_quiet() after NBI put
-/// segfaulted every rank (wirecomp8 @ 2226d7a) — use blocking putmem instead
-/// so OOP GEMM0 staging drains before CTA reuse. No FULLPUT.
+/// Split put + fence + signal (BT-COMM-7). Fused putmem_signal_nbi + short
+/// payloadBytes → ~61–84% err on CXI (wirecomp6r/7). Device nvshmem_quiet()
+/// and blocking putmem+signal both SEGV'd on this stack (wirecomp8/8b) —
+/// nbi+fence+signal_op is the known-safe split path (COMM-7 T0 err=0).
+/// No FULLPUT.
 __device__ __forceinline__
 void putMemThenSignal(void* dst, const void* src, const size_t bytes,
                       uint64_t* sig, const uint64_t val, const int pe) {
-  nvshmem_putmem(dst, src, bytes, pe);
+  nvshmem_putmem_nbi(dst, src, bytes, pe);
+  nvshmem_fence();
   nvshmemx_signal_op(sig, val, NVSHMEM_SIGNAL_SET, pe);
 }
 
