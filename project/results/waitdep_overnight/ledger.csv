@@ -153,3 +153,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:59,wirecomp,wirecomp9b,933d5a0/b24014a,62725418,g16:4096:32,wirecomp9b,,,0,submitted,OOP+blocking-put vs DEDUPF5E32
 2026-12-05 20:59,wirecomp,wirecomp8b,b24014a,62725406,g8:4096:32,wirecomp8b,,,0,running,peer OOP+blocking-put (same fix)
 2026-12-05 21:02,wirecomp,wirecomp9c,PENDING,PENDING,g8/g16,wirecomp9c,,,0,submitted,in-place+nbi+fence+signal short-put
+2026-12-05 23:29,wirecomp,wirecomp12,1a7dbdc,62731384,build,wirecomp12,,,0,build_ok,peer-dequant+short-fused
+2026-12-05 23:29,wirecomp,wirecomp12,1a7dbdc,62731385,g8:4096:32,wirecomp12,201.091,3.670,3,fail_numerics,PEER FIX: 61%→3.65% authentic ratio=0.501; still >0.25; lat~200ms
+2026-12-05 23:29,wirecomp,checksum,?,62730722,g8:4096:32,checksum,205.036,61.839,2,fail_numerics,sibling checksum still ~61%
