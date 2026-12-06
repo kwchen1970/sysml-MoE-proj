@@ -315,3 +315,15 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62726882,g16,wirecomp_sp_oob,,,0,cancelled,scf2-spoob cancel storm
 2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62727028,g8:4096:32,wirecomp_sp_oob,,,0,submitted,afterok:62726849 vs DEDUPF5E32 REPS=3
 2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62727029,g16:4096:32,wirecomp_sp_oob,,,0,submitted,afterok:62726849 vs DEDUPF5E32 REPS=3
+2026-12-05 21:44,wirecomp,scales_first,30114a4,62726725,build,scales_first,,,0,cancelled,cancelled before start; superseded by peer scf2-build 62726849
+2026-12-05 21:44,wirecomp,scales_first,30114a4,62726726,g8,scales_first,,,0,cancelled,cancelled with build
+2026-12-05 21:44,wirecomp,scales_first,30114a4,62726727,g16,scales_first,,,0,cancelled,cancelled with build
+2026-12-05 21:44,wirecomp,wirecomp9c,ba2d2f4,62726600,g8,wirecomp9c,,,0,cancelled,cancelled before start; resubmit
+2026-12-05 21:44,wirecomp,wirecomp9c,ba2d2f4,62726602,g16,wirecomp9c,,,0,cancelled,cancelled before start; resubmit
+2026-12-05 21:44,wirecomp,scales_first,30114a4,62726849,build,scales_first,,,0,ok,peer scf2-build debug QOS RETURN-only tip 30114a4
+2026-12-05 21:44,wirecomp,scales_first,30114a4,62726852,g8:4096:32,scales_first,,,0,submitted,peer scf2-g8 afterok build (labels wirecomp8)
+2026-12-05 21:44,wirecomp,scales_first,30114a4,62726853,g16:4096:32,scales_first,,,0,submitted,peer scf2-g16 afterok build
+2026-12-05 21:44,wirecomp,scales_first,30114a4,62727223,g8:4096/8192/16384:32,scales_first,,,0,submitted,BYTES-aware resubmit vs DEDUPF5E32 REPS=5
+2026-12-05 21:44,wirecomp,scales_first,30114a4,62727224,g16:4096:32,scales_first,,,0,submitted,afterok g8 BYTES-aware
+2026-12-05 21:44,wirecomp,wirecomp9c,ba2d2f4,62727225,g8:4096/8192/16384:32,wirecomp9c,,,0,submitted,resubmit full after cancel; expect ~61%
+2026-12-05 21:44,wirecomp,wirecomp9c,ba2d2f4,62727226,g16:4096:32,wirecomp9c,,,0,submitted,afterok g8 resubmit
