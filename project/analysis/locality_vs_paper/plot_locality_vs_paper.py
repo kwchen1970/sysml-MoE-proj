@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import csv
 import shutil
-import textwrap
 from pathlib import Path
 
 import matplotlib
@@ -40,14 +39,6 @@ plt.rcParams.update(
 SERIES = {
     "paper": ("Paper", "#F58518", "xx", "#8C4A08"),
     "loc": ("Locality λ=0.2", "#54A24B", "\\\\\\", "#1E5C28"),
-}
-
-NOTE = (
-    "BF16 gated MLP, H=2048, k=2, E=32, capacity 1.0. "
-    "Paper from FUSE5 T2C suite; locality λ=0.2 from jobs 62715817/18/19 "
-    "(median of 3 rounds; absolute ms, not paired). "
-    "Routing-changing — systems elasticity, not quality-matched to unbiased MoE. "
-    "Perlmutter A100-40GB."
 )
 
 
@@ -74,10 +65,6 @@ def style(ax):
     for spine in ax.spines.values():
         spine.set_color("black")
         spine.set_linewidth(0.8)
-
-
-def caption(fig, text, width=100):
-    fig.text(0.01, 0.012, textwrap.fill(text, width), fontsize=7.5, va="bottom")
 
 
 def save(fig, path: Path):
@@ -148,8 +135,7 @@ def main():
     ax.set_title("Forward Latency | 8 GPU | E=32 | I=2K | ↓ is better", fontsize=9, pad=6)
     ax.set_xlabel("Number of Tokens")
     ax.set_ylabel("Runtime (ms)")
-    fig.tight_layout(rect=(0, 0.20, 1, 1))
-    caption(fig, NOTE, width=72)
+    fig.tight_layout()
     save(fig, ROOT / "latency_vs_tokens.png")
 
     # Latency vs GPUs (S=4096).
@@ -166,8 +152,7 @@ def main():
     ax.set_title("Forward Latency | S=4K | E=32 | I=2K | ↓ is better", fontsize=9, pad=6)
     ax.set_xlabel("# of A100s")
     ax.set_ylabel("Runtime (ms)")
-    fig.tight_layout(rect=(0, 0.20, 1, 1))
-    caption(fig, NOTE, width=72)
+    fig.tight_layout()
     save(fig, ROOT / "latency_vs_gpus.png")
 
     # All measured wire cases (hero latency).
@@ -183,8 +168,7 @@ def main():
     ax.set_title("Forward Latency | wire cases | ↓ is better", fontsize=9, pad=6)
     ax.set_xlabel("Case")
     ax.set_ylabel("Runtime (ms)")
-    fig.tight_layout(rect=(0, 0.20, 1, 1))
-    caption(fig, NOTE, width=80)
+    fig.tight_layout()
     save(fig, ROOT / "latency_wire_cases.png")
 
     # Speedup vs paper — single series, same style as paper_vs_fuse5/speedup_vs_paper.
@@ -215,8 +199,7 @@ def main():
     ax.set_ylabel("Speedup (×)")
     ax.set_xlabel("Case (#GPUs · Tokens)")
     style(ax)
-    fig.tight_layout(rect=(0, 0.20, 1, 1))
-    caption(fig, NOTE, width=72)
+    fig.tight_layout()
     save(fig, ROOT / "speedup_vs_paper.png")
 
 
