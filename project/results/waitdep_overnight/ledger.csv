@@ -126,3 +126,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:00,wirecomp,wirecomp8b,b24014a,62725406,g8:4096/8192,wirecomp8b,,,0,segv,OOP+blocking putmem+signal_op SEGV
 2026-12-05 21:05,wirecomp,wirecomp8c,8cc3c61,62725966,build,wirecomp8c,,,0,building,OOP+fused putmem_signal+trailer shared_gpu
 2026-12-05 21:05,wirecomp,cert,sshproxy,NOTE,all,,,0,cert_until,Dec 6 17:18 America/New_York
+2026-12-05 21:24,wirecomp,wirecomp8d,2a98344/b48d450,62726424,g8:4096/8192/16384:32,wirecomp8d,,,0,submitted,OOP+blocking fused putmem_signal vs DEDUPF5E32 REPS=5
+2026-12-05 21:24,wirecomp,wirecomp8d,2a98344/b48d450,62726425,g16:4096:32,wirecomp8d,,,0,submitted,OOP+blocking fused putmem_signal vs DEDUPF5E32 REPS=5
+2026-12-05 21:24,wirecomp,wirecomp8d,2a98344,NOTE,all,,,0,still_fixing,await err+WIRE_BYTES; cert Dec 6 17:18 ET
