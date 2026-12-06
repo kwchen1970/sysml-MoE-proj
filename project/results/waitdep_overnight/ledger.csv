@@ -281,3 +281,10 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 18:33,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,fuse5,5.058,0.000,3,ok,numerics-only NOT keep
 2026-12-05 18:33,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,wirecomp6,232.388,86.389,3,fail_numerics,both-hops vs FUSE5 only
 2026-12-05 18:33,wirecomp,STATUS,shortput,LANE,g8+g16,still_fixing,,,0,still_fixing,ratio=0.501 proven; err~61-84% or SEGV; no keep win
+2026-12-05 21:34,wirecomp,scales_first,30114a4,62726725,build,scales_first,,,0,cancelled,cancel storm before start
+2026-12-05 21:34,wirecomp,scales_first,30114a4,62726726,g8,scales_first,,,0,cancelled,cancel storm
+2026-12-05 21:34,wirecomp,scales_first,30114a4,62726727,g16,scales_first,,,0,cancelled,cancel storm
+2026-12-05 21:34,wirecomp,wcretfix,2e0cb8f,62726797,g8,wcretfix,,,0,cancelled,FULLPUT vs FUSE5 mislabeled deqpeer
+2026-12-05 21:35,wirecomp,scales_first,30114a4,62726849,build,scales_first,,,0,submitted,scf2 rebuild @ 30114a4
+2026-12-05 21:35,wirecomp,scales_first,30114a4,62726852,g8:4096:32,scales_first,,,0,submitted,afterok build vs DEDUPF5E32
+2026-12-05 21:35,wirecomp,scales_first,30114a4,62726853,g16:4096:32,scales_first,,,0,submitted,afterok build vs DEDUPF5E32
