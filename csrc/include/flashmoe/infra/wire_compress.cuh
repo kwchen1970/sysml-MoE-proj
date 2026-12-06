@@ -10,9 +10,9 @@
  * GEMM/combine still see bf16: cast at put (quantize) and after get (dequant).
  * Compile with -DFLASHMOE_WIRE_COMPRESS=1. NVLink / local paths are untouched.
  *
- * Return short-put path: out-of-place quantize + nvshmem_putmem_nbi + fence +
+ * Return short-put path: out-of-place quantize + blocking nvshmem_putmem +
  * signal_op (not fused putmem_signal). Never fall back to full bf16 put length.
- * Note: device nvshmem_quiet() segfaulted all ranks on CXI (wirecomp8 @ 2226d7a).
+ * Note: device nvshmem_quiet() after NBI segfaulted all ranks (2226d7a).
  *
  * In-place bf16↔int8 aliases the same bytes: int8[idx] clobbers Element[idx/2].
  * Quantize: read→barrier→write in register-backed chunks (K=16).
