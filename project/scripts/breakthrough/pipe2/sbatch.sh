@@ -13,9 +13,8 @@
 #SBATCH --export=ALL
 #SBATCH -o /pscratch/sd/r/rmf253/moe-exp/bt/pipe2/out/bt-pipe2-%j.out
 # Two independent microbatches in one FlashMoE launch.
-# 1 GPU is the no-wire control (two-batch makespan should be ~2x one batch).
-# 8 GPU is the Slingshot case (success: makespan < 1.7x one batch, error_pct <= 0.25).
-# Each srun is killed at 6 minutes so a scheduler hang cannot spin to the walltime.
+# 8 GPU only: single-batch control, then BT_PIPE2=1.
+# Each srun is killed at 5 minutes so a scheduler hang cannot spin to the walltime.
 
 set -euo pipefail
 ROOT=/pscratch/sd/r/rmf253/moe-exp/bt/pipe2/repo
@@ -60,10 +59,10 @@ run_one() {
   fi
   local cvd log
   cvd=$(seq -s, 0 $((gpn - 1)))
-  log="${OUT}/${tag}.log"
+  log="${OUT}/${SLURM_JOB_ID:-manual}_${tag}.log"
   echo "=== ${tag} ngpu=${ngpu} pipe=${pipe} transport=${NVSHMEM_REMOTE_TRANSPORT} ==="
   set +e
-  timeout --signal=TERM 360 srun --overlap --mpi=cray_shasta \
+  timeout --signal=TERM 300 srun --overlap --mpi=cray_shasta \
     -N "$nodes" -n "$ngpu" --ntasks-per-node="$gpn" \
     --gpus-per-node="$gpn" --gpu-bind=none -c 8 \
     env CUDA_VISIBLE_DEVICES="$cvd" BT_PIPE2="${BT_PIPE2:-}" \
@@ -76,8 +75,6 @@ run_one() {
 }
 
 rc=0
-run_one g1_single 1 0 || rc=1
-run_one g1_pipe2 1 1 || rc=1
 run_one g8_single 8 0 || rc=1
 run_one g8_pipe2 8 1 || rc=1
 echo "pipe2 job done rc=${rc}"

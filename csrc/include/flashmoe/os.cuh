@@ -341,7 +341,7 @@ namespace flashmoe::os
       auto* pDB = ctx.tqs;
       if constexpr (Pipe2) {
         scheduler::start<subscriberCount, pss, true>(interruptScratch, schedulerBitSet, processors, ctx.processors_v, tilesN1,
-        sO, gtQCl, interrupt, tQHeads, gtQHeads, taskBound, rQ, sQ, pDB, nullptr,
+        sO, gtQCl, interrupt, tQHeads, gtQHeads, taskBound, rQ, sQ, pDB, ctx.tQ,
         static_cast<uint>(ctx.nLx), static_cast<uint>(ecTilesM), pipe,
         static_cast<uint>(dispatchBlocks), static_cast<uint>(subscriberCount / WARP_SIZE));
       }

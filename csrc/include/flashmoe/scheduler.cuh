@@ -560,39 +560,112 @@ namespace flashmoe::scheduler
       }
     }
     bool pipeAdmitted = false;
-    uint pipeSpin = 0;
+    uint pipeStallSched = 0;
+    unsigned long long pipeStallClk = 0;
     if constexpr (!Pipe2) {
       (void)pipe;
       (void)pipeDispatchBlocks;
       (void)pipeSubscriberWarps;
       (void)pipeAdmitted;
-      (void)pipeSpin;
+      (void)pipeStallSched;
+      (void)pipeStallClk;
     }
     if (!ranAffinity) while (scheduled < tTB || (Pipe2 && !pipeAdmitted)) {
       if constexpr (Pipe2) {
+        // Ready GEMM: subscriber-queue head is not a combine, a leftover GEMM1
+        // slot still has tasks, or a GEMM1 queue head is nonzero. Combine tiles
+        // blocked on return flags are not in these queues and do not count.
+        uint readyGemm = 0;
+        if (!pipeAdmitted) {
+          #pragma unroll
+          for (uint i = 0; i < sL; ++i) {
+            auto* __restrict__ tqHp = tQHeads + (i * schedulerCount + threadIdx.x);
+            cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*tqHp};
+            const uint tasks = tqh.load(cuda::memory_order_acquire) - tqState[i].tQTail;
+            if (tasks != 0) {
+              if (tQ == nullptr) {
+                readyGemm = 1;
+              }
+              else {
+                const auto qIdx = DQ::next<DQType::stride, subscribers>(
+                  i * schedulerCount + threadIdx.x, tqState[i].tQTail);
+                if (tQ[qIdx].getTaskType() != TaskType::combine) {
+                  readyGemm = 1;
+                }
+              }
+            }
+          }
+          #pragma unroll
+          for (uint j = sL; j < tqState.size(); ++j) {
+            if (tqState[j].tasks != 0) {
+              readyGemm = 1;
+            }
+          }
+          for (uint q = threadIdx.x; q < gtQCL; q += schedulerCount) {
+            cuda::atomic_ref<unsigned int, cuda::thread_scope_device> gtqH{*(gtQHeads + q)};
+            if (gtqH.load(cuda::memory_order_acquire) != 0) {
+              readyGemm = 1;
+            }
+          }
+        }
+        readyGemm = static_cast<uint>(__any_sync(0xffffffff, readyGemm != 0));
         uint doAdmit = 0;
+        uint doTrap = 0;
+        uint trapPub = 0;
+        uint trapDone = 0;
+        uint trapD0 = 0;
+        uint trapS0 = 0;
         if (!pipeAdmitted && threadIdx.x == 0 && pipe != nullptr) {
-          cuda::atomic_ref<uint, cuda::thread_scope_device> d0{pipe->dispatch0};
-          cuda::atomic_ref<uint, cuda::thread_scope_device> s0{pipe->stage0};
+          cuda::atomic_ref<uint, cuda::thread_scope_device> d0r{pipe->dispatch0};
+          cuda::atomic_ref<uint, cuda::thread_scope_device> s0r{pipe->stage0};
           cuda::atomic_ref<uint, cuda::thread_scope_device> pub{pipe->published};
           cuda::atomic_ref<uint, cuda::thread_scope_device> comp{pipe->completed};
-          const uint published = pub.load(cuda::memory_order_acquire);
-          const uint done = comp.load(cuda::memory_order_acquire);
-          if (d0.load(cuda::memory_order_acquire) == pipeDispatchBlocks
-              && s0.load(cuda::memory_order_acquire) == pipeSubscriberWarps
-              && published == done && published > 0) {
+          const uint d0 = d0r.load(cuda::memory_order_acquire);
+          const uint s0 = s0r.load(cuda::memory_order_acquire);
+          trapPub = pub.load(cuda::memory_order_acquire);
+          trapDone = comp.load(cuda::memory_order_acquire);
+          trapD0 = d0;
+          trapS0 = s0;
+          if (d0 == pipeDispatchBlocks && s0 == pipeSubscriberWarps && readyGemm == 0) {
             if (pipe->extraBound == 0) {
-              printf("pipe2: extraBound is 0\n");
-              __trap();
+              doTrap = 1;
             }
-            atomicAdd_block(taskBound, pipe->extraBound);
-            __threadfence_block();
-            cuda::atomic_ref<uint, cuda::thread_scope_device> ph{pipe->phase};
-            ph.store(1u, cuda::memory_order_release);
-            doAdmit = 1;
+            else {
+              atomicAdd_block(taskBound, pipe->extraBound);
+              __threadfence_block();
+              cuda::atomic_ref<uint, cuda::thread_scope_device> ph{pipe->phase};
+              ph.store(1u, cuda::memory_order_release);
+              doAdmit = 1;
+            }
+          }
+          // Dispatch is finished and nothing new is being scheduled. Do not
+          // wait for scheduled >= taskBound: combine tiles keep that false
+          // through the return wait.
+          if (doAdmit == 0 && doTrap == 0 && d0 == pipeDispatchBlocks && pipeDispatchBlocks != 0) {
+            const unsigned long long now = clock64();
+            if (pipeStallClk == 0 || scheduled != pipeStallSched) {
+              pipeStallSched = scheduled;
+              pipeStallClk = now;
+            }
+            else if (now - pipeStallClk > 15000000000ull) {
+              doTrap = 2;
+            }
           }
         }
         doAdmit = __shfl_sync(0xffffffff, doAdmit, 0);
+        doTrap = __shfl_sync(0xffffffff, doTrap, 0);
+        if (doTrap != 0) {
+          if (threadIdx.x == 0) {
+            if (doTrap == 1) {
+              printf("pipe2: extraBound is 0\n");
+            }
+            else {
+              printf("pipe2: batch1 was not admitted scheduled=%u bound=%u published=%u completed=%u dispatch0=%u stage0=%u\n",
+                scheduled, tTB, trapPub, trapDone, trapD0, trapS0);
+            }
+          }
+          __trap();
+        }
         if (doAdmit) {
           pipeAdmitted = true;
           if (!threadIdx.x) {
@@ -601,15 +674,8 @@ namespace flashmoe::scheduler
           }
           tTB = __shfl_sync(0xffffffff, tTB, 0);
         }
-        if (scheduled >= tTB) {
-          if (pipeAdmitted) {
-            break;
-          }
-          if (threadIdx.x == 0 && ++pipeSpin > 2000000000u) {
-            printf("pipe2: batch1 was not admitted scheduled=%u bound=%u\n", scheduled, tTB);
-            __trap();
-          }
-          continue;
+        if (pipeAdmitted && scheduled >= tTB) {
+          break;
         }
       }
       // statically sweep tQ for tasks
