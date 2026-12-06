@@ -453,3 +453,5 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:45,wirecomp,ctadeq,7ec57a1,62729167,g8:4096:32,wirecomp11,,,0,fail_hang,WIRE_FAIL r1; srun killed/hang after keep
 2026-12-05 23:45,wirecomp,ctadeq,7ec57a1,62728887,g16,wirecomp11,,,0,cancelled,hang sibling
 2026-12-05 23:45,wirecomp,checksum,7f3c76a,-,code,checksum,,,0,coded,WIRE_CHK send+recv FNV for CXI payload integrity
+2026-12-05 23:46,wirecomp,checksum,7f3c76a,62729439,build,checksum,,,0,submitted,WIRE_CHK diagnosis build
+2026-12-05 23:46,wirecomp,checksum,7f3c76a,62729440,g8:4096:32,checksum,,,0,submitted,afterok vs DEDUPF5E32
