@@ -96,12 +96,12 @@ def route_info(directory, cfg, ng, seed):
         tiles.append([(min(ec, c) + 127) // 128 for c in counts])
         hashes.append(digest(path))
     # Single-node expert ownership is contiguous. Each inbound row tile creates
-    # I/bN0 GEMM0 and H/bN1 GEMM1 tasks; each outbound row tile creates H/bN1 combines.
+    # I/bN0 GEMM0 and H/bN1 GEMM1 tasks. NVLINK_ONLY fuses combine into GEMM1.
     nlocal = E // ng
     expected = []
     for rank in range(ng):
         incoming = sum(sum(row[rank*nlocal:(rank+1)*nlocal]) for row in tiles)
-        expected.append(incoming * (I // 128 + H // 128) + sum(tiles[rank]) * (H // 128))
+        expected.append(incoming * (I // 128 + H // 128))
     return hashes, expected
 
 

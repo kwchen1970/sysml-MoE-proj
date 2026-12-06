@@ -56,7 +56,7 @@ class Pipeline(unittest.TestCase):
             cfg = paired.CASES["e16"]
             make_fixture(dest,cfg,4,p["seed"])
             _, expected = paired.route_info(dest,cfg,4,p["seed"])
-            self.assertEqual(expected, [8256]*4)
+            self.assertEqual(expected, [5184]*4)
             txt, err = output(p,"tail","e16",1,8,True,expected)
             data = paired.read_arm(txt,err,p,"tail",0,"profile",1,8,dest)
             changed = [dict(r) for r in data]
@@ -64,7 +64,7 @@ class Pipeline(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"changed controls"):
                 paired.compare_controls(data,changed)
             for broken in (txt.replace("SCHED_CHECK,0,", "NO_CHECK,0,"),
-                           txt.replace(",8256,98",",8255,98"),
+                           txt.replace(",5184,98",",5183,98"),
                            txt.replace("SCHED_CONFIG,0,1","SCHED_CONFIG,0,0")):
                 with self.assertRaises(ValueError):
                     paired.read_arm(broken,err,p,"tail",0,"profile",1,8,dest)
