@@ -448,15 +448,15 @@ namespace flashmoe::processor
             if (sDoRemotePut) {
               const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
               auto* rowPtr = reinterpret_cast<Element*>(task.cData[1] + symOffset);
-              // Return hop is numerically clean (wirecomp5r err=0); use short payload puts.
-              size_t putBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
+              // Always transfer a full bf16-sized window. Int8+scales live in the
+              // prefix; short payloadBytes() puts regress to ~60% err on Slingshot
+              // (wirecomp6r 62722201). WIN config = return-only + full put (5r).
+              const size_t putBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
               if constexpr (wire::returnEnabled()) {
                 auto* scaleScratch = reinterpret_cast<float*>(workspace);
                 wire::quantizeCta<Element>(rowPtr, scaleScratch,
                   static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
                   static_cast<unsigned>(threads));
-                putBytes = wire::payloadBytes(static_cast<unsigned>(task.tileSize()),
-                                              static_cast<unsigned>(H));
               }
               if (!threadIdx.x) {
                 const auto flagSignal = SignalPayload<PacketStage::last>{
