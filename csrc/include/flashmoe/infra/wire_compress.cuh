@@ -1,24 +1,18 @@
 /******************************************************************************
  * Wire compression for inter-node FlashMoE dispatch/return payloads.
  *
- * Layout (contiguous, 64 B aligned put size):
+ * Layout (contiguous; put length 64 B aligned):
  *   int8_t data[nRows * H]
- *   pad to 64 B
- *   float  scales[nRows]     // per-row absmax / 127
+ *   float  scales[nRows]     // immediately after int8 (wirecomp5r/7)
  *   pad put length to 64 B
  *
- * GEMM/combine still see bf16: cast at put (quantize) and after get (dequant).
- * Compile with -DFLASHMOE_WIRE_COMPRESS=1. NVLink / local paths are untouched.
- *
- * Return short-put path: out-of-place quantize + nvshmem_putmem_nbi + fence +
- * signal_op (not fused putmem_signal). Never fall back to full bf16 put length.
- * Note: device nvshmem_quiet() segfaulted all ranks on CXI (wirecomp8 @ 2226d7a).
+ * Return short-put: OOP pack into symmetric-heap send cell (<0,0>), then fused
+ * putmem_signal_nbi with payloadBytes. GEMM0 staging (cudaMalloc) as put src
+ * SEGVs on CXI; separate signal_op also SEGVs. Never fall back to full put.
  *
  * In-place bf16↔int8 aliases the same bytes: int8[idx] clobbers Element[idx/2].
  * Quantize: read→barrier→write in register-backed chunks (K=16).
- * Dequant: high→low alone is safe for a single thread, but a warp/CTA stripe
- * with L<=31 still has same-round alias races (idx writes clobber i8[2*idx]
- * owned by another lane). Always read→barrier→write with a uniform trip count.
+ * Dequant: always read→barrier→write with a uniform trip count.
  ******************************************************************************/
 #ifndef FLASHMOE_WIRE_COMPRESS_CUH
 #define FLASHMOE_WIRE_COMPRESS_CUH
@@ -58,11 +52,10 @@ constexpr bool returnEnabled() {
   return FLASHMOE_WIRE_COMPRESS_RETURN != 0;
 }
 
-/// Byte offset of the scales[] array: int8 payload rounded up to 64 B.
+/// Scales sit immediately after int8 (match wirecomp5r/7 decode). No mid-pad.
 __host__ __device__ __forceinline__
 constexpr size_t scaleOffsetBytes(const unsigned nRows, const unsigned H) {
-  const size_t nElem = static_cast<size_t>(nRows) * static_cast<size_t>(H);
-  return (nElem + 63u) & ~static_cast<size_t>(63);
+  return static_cast<size_t>(nRows) * static_cast<size_t>(H);
 }
 
 __host__ __device__ __forceinline__
@@ -74,14 +67,11 @@ constexpr size_t payloadBytes(const unsigned nRows, const unsigned H) {
   return (raw + 63u) & ~static_cast<size_t>(63);
 }
 
-/// Short return put helper.
-/// History: fused putmem_signal_nbi + in-place short put → ~61% err (wirecomp7).
-/// Separate signal_op (quiet or blocking putmem) → SEGV all ranks (8b/9 @ b24014a).
-/// This path: OOP pack + blocking fused putmem_signal (no signal_op).
+/// Fused short put+signal (nbi). Split quiet/blocking/signal_op SEGV on CXI.
 __device__ __forceinline__
 void putMemThenSignal(void* dst, const void* src, const size_t bytes,
                       uint64_t* sig, const uint64_t val, const int pe) {
-  nvshmem_putmem_signal(dst, src, bytes, sig, val, NVSHMEM_SIGNAL_SET, pe);
+  nvshmem_putmem_signal_nbi(dst, src, bytes, sig, val, NVSHMEM_SIGNAL_SET, pe);
 }
 
 __host__ __device__ __forceinline__
@@ -150,7 +140,6 @@ void quantizeCtaTo(const Element* __restrict__ src,
 
   auto* __restrict__ i8 = reinterpret_cast<int8_t*>(dst);
   const size_t nElem = static_cast<size_t>(nRows) * H;
-  const size_t scaleOff = scaleOffsetBytes(nRows, H);
   for (size_t idx = threadIdx.x; idx < nElem; idx += threads) {
     const unsigned r = static_cast<unsigned>(idx / H);
     const float v = toFloat(src[idx]);
@@ -159,19 +148,14 @@ void quantizeCtaTo(const Element* __restrict__ src,
     i8[idx] = static_cast<int8_t>(qi);
   }
   __syncthreads();
-  // Zero pad between int8 and 64 B-aligned scales (and trailing put pad).
-  for (size_t idx = nElem + threadIdx.x; idx < scaleOff; idx += threads) {
-    i8[idx] = 0;
-  }
-  __syncthreads();
 
-  auto* __restrict__ scalesOut = reinterpret_cast<float*>(i8 + scaleOff);
+  auto* __restrict__ scalesOut = reinterpret_cast<float*>(i8 + nElem);
   for (unsigned r = threadIdx.x; r < nRows; r += threads) {
     scalesOut[r] = scaleSmem[r];
   }
   __syncthreads();
   const size_t putLen = payloadBytes(nRows, H);
-  for (size_t idx = scaleOff + static_cast<size_t>(nRows) * sizeof(float) + threadIdx.x;
+  for (size_t idx = nElem + static_cast<size_t>(nRows) * sizeof(float) + threadIdx.x;
        idx < putLen; idx += threads) {
     i8[idx] = 0;
   }
@@ -199,7 +183,6 @@ void quantizeCta(Element* __restrict__ buf,
 
   auto* __restrict__ i8 = reinterpret_cast<int8_t*>(buf);
   const size_t nElem = static_cast<size_t>(nRows) * H;
-  const size_t scaleOff = scaleOffsetBytes(nRows, H);
   constexpr unsigned K = 16u;
   const size_t chunk = static_cast<size_t>(threads) * K;
   for (size_t base = 0; base < nElem; base += chunk) {
@@ -227,11 +210,7 @@ void quantizeCta(Element* __restrict__ buf,
     __syncthreads();
   }
 
-  for (size_t idx = nElem + threadIdx.x; idx < scaleOff; idx += threads) {
-    i8[idx] = 0;
-  }
-  __syncthreads();
-  auto* __restrict__ scalesOut = reinterpret_cast<float*>(i8 + scaleOff);
+  auto* __restrict__ scalesOut = reinterpret_cast<float*>(i8 + nElem);
   for (unsigned r = threadIdx.x; r < nRows; r += threads) {
     scalesOut[r] = scaleSmem[r];
   }

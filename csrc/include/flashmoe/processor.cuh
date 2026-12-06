@@ -456,16 +456,16 @@ namespace flashmoe::processor
               const cuda::std::byte* putSrc = task.cData[1] + symOffset;
               if constexpr (wire::returnEnabled()) {
                 auto* scaleScratch = reinterpret_cast<float*>(workspace);
-                // Out-of-place: pack into this m-row's GEMM0 staging strip (idle after
-                // GEMM1 for syncIdx). Avoids in-place alias + lets put read a clean slab.
-                auto* wireDst = task.cData[0]
-                  + static_cast<size_t>(mCoord) * static_cast<size_t>(bM)
-                    * static_cast<size_t>(I) * sizeof(Element);
+                // OOP into symmetric-heap send cell <0,0> (idle after dispatch).
+                // Putting from GEMM0 staging (cudaMalloc) SEGVs on CXI.
+                const auto tok = static_cast<size_t>(mCoord) * static_cast<size_t>(bM);
+                auto* wireDst = symHeap.advance<0, 0>(
+                  task.localPeerIdx(), task.localExpertIdx(), tok);
                 wire::quantizeCtaTo<Element>(
                   rowPtr, wireDst, scaleScratch,
                   static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
                   static_cast<unsigned>(threads));
-                putSrc = reinterpret_cast<const cuda::std::byte*>(wireDst);
+                putSrc = wireDst;
                 putBytes = wire::payloadBytes(static_cast<unsigned>(task.tileSize()),
                                               static_cast<unsigned>(H));
               }
@@ -477,17 +477,10 @@ namespace flashmoe::processor
                   static_cast<uint>(mCoord), task.tileSize(), sProducerBit, stateNumber,
                 };
                 const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
-                if constexpr (wire::returnEnabled()) {
-                  // OOP short put + blocking fused putmem_signal (signal_op SEGVs).
-                  // payloadBytes → ~61% err on CXI (wirecomp6r/7).
-                  wire::putMemThenSignal(task.rcData + symOffset, putSrc, putBytes,
-                                         task.flags, sigPayload, task.pe());
-                }
-                else {
-                  nvshmem_putmem_signal_nbi(task.rcData + symOffset, putSrc, putBytes,
-                                            task.flags, sigPayload, NVSHMEM_SIGNAL_SET,
-                                            task.pe());
-                }
+                // Fused put+signal only — split quiet/blocking/signal_op SEGV on CXI.
+                nvshmem_putmem_signal_nbi(task.rcData + symOffset, putSrc, putBytes,
+                                          task.flags, sigPayload, NVSHMEM_SIGNAL_SET,
+                                          task.pe());
               }
               __syncthreads();
             }
