@@ -7,7 +7,9 @@
 // BT-DEDUP-2: return-side pre-reduce (BT_RETURN_DEDUP=1) on top of DEDUP-1.
 namespace flashmoe::dedup {
   constexpr uint32_t OWN = 0x80000000U;
-  constexpr uint32_t RET_FULL = 0x80000000U; // both k=2 experts on this dest node
+  // Bit 7 of the return-header flags byte. Must NOT be 0x80000000: the header packs
+  // tokenIdx into bits 8..31, so a high-bit RET_FULL would corrupt tok on decode.
+  constexpr uint32_t RET_FULL = 0x80U; // both k=2 experts on this dest node
 
   struct Params {
     cuda::std::byte* send = nullptr;      // symmetric [(E - epn), roundEC, H]

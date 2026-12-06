@@ -156,45 +156,66 @@ namespace flashmoe::dedup {
     constexpr flashmoe::Converter<float, __nv_bfloat16> toF{}; // bf16 -> float
     constexpr flashmoe::Converter<__nv_bfloat16, float> toB{}; // float -> bf16
 
+    // O(S) first/partner maps — reuse dispatch scratch (idle after buildMaps).
+    // Avoids the prior O(epn²·EC²) nested unique scan (~200× latency on g8).
+    uint32_t* __restrict__ firstMap = dd.posOf + static_cast<size_t>(srcNode) * dd.S;
+    uint32_t* __restrict__ partnerMap = dd.winner + static_cast<size_t>(srcNode) * dd.S;
+    for (uint32_t t = static_cast<uint32_t>(threadIdx.x); t < dd.S; t += threads) {
+      firstMap[t] = 0xFFFFFFFFU;
+      partnerMap[t] = 0xFFFFFFFFU;
+    }
+    __syncthreads();
+
+    auto packEJ = [](const int e, const int j) -> uint32_t {
+      return (static_cast<uint32_t>(e) << 16) | static_cast<uint32_t>(j);
+    };
+
+    // Pass 1: register first and (optional) partner slot per token.
+    for (int eNode = 0; eNode < dd.epn; ++eNode) {
+      const int cnt = static_cast<int>(meta[eNode] < static_cast<uint32_t>(roundEC)
+                                         ? meta[eNode] : static_cast<uint32_t>(roundEC));
+      for (int j = static_cast<int>(threadIdx.x); j < cnt; j += threads) {
+        const uint32_t tok = tokMeta[static_cast<size_t>(eNode) * roundEC + j];
+        if (tok >= dd.S) continue;
+        const uint32_t packed = packEJ(eNode, j);
+        const uint32_t prev = atomicCAS(firstMap + tok, 0xFFFFFFFFU, packed);
+        if (prev != 0xFFFFFFFFU) {
+          atomicCAS(partnerMap + tok, 0xFFFFFFFFU, packed);
+        }
+      }
+    }
+    __syncthreads();
+
     __shared__ uint32_t sNUnique, sTok, sFlags;
     __shared__ float sP0, sP1;
     __shared__ int sE0, sJ0, sE1, sJ1;
     if (!threadIdx.x) sNUnique = 0;
     __syncthreads();
 
+    // Pass 2: emit one compacted row per unique token (owner = firstMap entry).
     for (int eNode = 0; eNode < dd.epn; ++eNode) {
       const int cnt = static_cast<int>(meta[eNode] < static_cast<uint32_t>(roundEC)
                                          ? meta[eNode] : static_cast<uint32_t>(roundEC));
       for (int j = 0; j < cnt; ++j) {
         const uint32_t tok = tokMeta[static_cast<size_t>(eNode) * roundEC + j];
-        bool skip = false;
-        for (int e2 = 0; e2 < eNode && !skip; ++e2) {
-          const int c2 = static_cast<int>(meta[e2] < static_cast<uint32_t>(roundEC)
-                                            ? meta[e2] : static_cast<uint32_t>(roundEC));
-          for (int j2 = 0; j2 < c2; ++j2)
-            if (tokMeta[static_cast<size_t>(e2) * roundEC + j2] == tok) { skip = true; break; }
-        }
-        if (skip) continue;
+        if (tok >= dd.S) continue;
+        const uint32_t packed = packEJ(eNode, j);
+        if (firstMap[tok] != packed) continue; // not the owner slot
 
         if (!threadIdx.x) {
           sTok = tok;
           sFlags = flagMeta[static_cast<size_t>(eNode) * roundEC + j];
           sP0 = __uint_as_float(probMeta[static_cast<size_t>(eNode) * roundEC + j]);
           sE0 = eNode; sJ0 = j; sE1 = -1; sJ1 = -1; sP1 = 0.f;
-          if (sFlags & RET_FULL) {
-            for (int e2 = 0; e2 < dd.epn; ++e2) {
-              if (e2 == eNode) continue;
-              const int c2 = static_cast<int>(meta[e2] < static_cast<uint32_t>(roundEC)
-                                                ? meta[e2] : static_cast<uint32_t>(roundEC));
-              for (int j2 = 0; j2 < c2; ++j2) {
-                if (tokMeta[static_cast<size_t>(e2) * roundEC + j2] == tok) {
-                  sE1 = e2; sJ1 = j2;
-                  sP1 = __uint_as_float(probMeta[static_cast<size_t>(e2) * roundEC + j2]);
-                  break;
-                }
-              }
-              if (sE1 >= 0) break;
-            }
+          const uint32_t partner = partnerMap[tok];
+          if (partner != 0xFFFFFFFFU) {
+            sE1 = static_cast<int>(partner >> 16);
+            sJ1 = static_cast<int>(partner & 0xFFFFU);
+            sP1 = __uint_as_float(probMeta[static_cast<size_t>(sE1) * roundEC + sJ1]);
+            sFlags |= RET_FULL;
+          } else if (sFlags & RET_FULL) {
+            // Meta claimed full but partner missing — treat as single-sided.
+            sFlags &= ~RET_FULL;
           }
         }
         __syncthreads();
@@ -226,8 +247,8 @@ namespace flashmoe::dedup {
           dst[k] = *reinterpret_cast<uint4*>(bo);
         }
         if (!threadIdx.x) {
+          // flags byte: bit0 = slotRank, bit7 = RET_FULL; tok in bits 8..31
           uint32_t hdr = ((sTok & 0x00FFFFFFU) << 8) | (sFlags & 0xFFU);
-          if ((sFlags & RET_FULL) && sE1 >= 0) hdr |= RET_FULL;
           dd.retHdrSend[static_cast<size_t>(rn) * (2 + dd.S) + 2 + outPos] = hdr;
           sNUnique += 1;
         }
@@ -285,7 +306,7 @@ namespace flashmoe::dedup {
       const uint32_t h = hdr[i];
       const uint32_t tok = (h >> 8) & 0x00FFFFFFU;
       if (tok >= dd.S) continue;
-      const uint8_t slot = static_cast<uint8_t>(h & 0xFFU);
+      const uint8_t slot = static_cast<uint8_t>(h & 0x7FU); // slotRank in low bits
       const bool full = (h & RET_FULL) != 0;
       __nv_bfloat16* base = (full || slot == 0) ? moeOut : (scratchOut ? scratchOut : moeOut);
       auto* dst = reinterpret_cast<uint4*>(base + static_cast<size_t>(tok) * H);
