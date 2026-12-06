@@ -10,7 +10,7 @@
 
 CMake commit: `b830fe2`. Measured bin: `$BT/comm/bins/testFlashMoE.wirecomp5r` @ `23ec00d`.
 
-## Win table
+## Win table vs FUSE5
 
 | jobid | case | fuse5 ms | wirecomp5r ms | speedup | err | n |
 |---|---|---:|---:|---:|---:|---:|
@@ -19,15 +19,22 @@ CMake commit: `b830fe2`. Measured bin: `$BT/comm/bins/testFlashMoE.wirecomp5r` @
 | 62721216 | g8:8192:32 | 5.959 | 4.883 | 1.220× | 0 | 6 |
 | 62721216 | g8:16384:32 | 12.030 | 10.131 | 1.187× | 0 | 6 |
 | 62721218 | g16:4096:32 | 4.950 | 4.656 | 1.063× | 0 | 5 |
+| 62721767 | g8:4096:32 | 2.996 | 2.643 | 1.134× | 0 | 5 |
+| 62721767 | g8:16384:32 | 12.254 | 10.152 | 1.207× | 0 | 5 |
+
+## Authenticity vs DEDUPF5E32 keep
+
+| jobid | case | keep ms | wirecomp5r ms | vs keep | err |
+|---|---|---:|---:|---:|---:|
+| 62721764 | g8:4096:32 | 2.765 | 2.750 | 1.006× | 0 |
+| 62721764 | g8:8192:32 | 5.164 | 5.261 | 0.981× | 0 |
+| 62721764 | g8:16384:32 | 10.688 | 10.535 | 1.015× | 0 |
+| 62721766 | g16:4096:32 | 4.750 | 4.625 | 1.027× | 0 |
 
 ## Rejected
 
 | jobid | variant | result |
 |---|---|---|
 | 62721115 | wirecomp5d dispatch-only | ~887 ms, err~2.9 — broken |
-
-## Authenticity (queued)
-
-vs `$BT/keep/testFlashMoE.dedupf5e32.keep`: jobs **62721764** (g8), **62721766** (g16). Fuse5 confirm **62721767**.
 
 Overnight ledger: `project/results/waitdep_overnight/ledger.csv` on `cursor/waitdep-overnight-c669`.
