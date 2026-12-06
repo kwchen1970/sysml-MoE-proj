@@ -126,3 +126,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:00,wirecomp,oop_sig,b24014a,62725469/495,g8/g16,cancelled,,,0,cancelled,superseded by fused path
 2026-12-05 21:15,wirecomp,oop_fused,b48d450,62726188,g8:4096/8192/16384,wirecomp_oop_fused,,,0,submitted,OOP+blocking fused putmem_signal vs DEDUPF5E32
 2026-12-05 21:15,wirecomp,oop_fused,b48d450,62726189,g16:4096:32,wirecomp_oop_fused,,,0,submitted,OOP+blocking fused putmem_signal vs DEDUPF5E32
+2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726631,build,oop_sym,,,0,building,OOP sym-heap <0,0> + fused nbi
+2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726632,g8:4096/8192/16384,oop_sym,,,0,submitted,afterok build vs DEDUPF5E32
+2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726633,g16:4096:32,oop_sym,,,0,submitted,afterok build vs DEDUPF5E32
