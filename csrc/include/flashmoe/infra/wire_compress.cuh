@@ -32,6 +32,15 @@
 #ifndef FLASHMOE_WIRE_COMPRESS_RETURN
 #define FLASHMOE_WIRE_COMPRESS_RETURN FLASHMOE_WIRE_COMPRESS
 #endif
+// Lossy INT8+per-row scale codec. Off by default under full bf16-sized CXI puts:
+// per-row INT8 on return activations misses ~3.5–3.7% elements at harness
+// rtol=0.08/atol=8e-3 (g8 jobs 62733187/62733723) and adds ~2–3 ms of
+// quant/dequant vs FUSE5. Short payloadBytes() puts are unsafe on Slingshot
+// (wirecomp6r ~61% err), so lossy cannot buy wire-byte savings today either.
+// Set ON to exercise the INT8 path; keep OFF for err=0 / ≤FUSE5 gate.
+#ifndef FLASHMOE_WIRE_COMPRESS_LOSSY
+#define FLASHMOE_WIRE_COMPRESS_LOSSY 0
+#endif
 
 namespace flashmoe::wire {
 
@@ -48,6 +57,16 @@ constexpr bool dispatchEnabled() {
 __host__ __device__ __forceinline__
 constexpr bool returnEnabled() {
   return FLASHMOE_WIRE_COMPRESS_RETURN != 0;
+}
+
+__host__ __device__ __forceinline__
+constexpr bool lossyEnabled() {
+  return FLASHMOE_WIRE_COMPRESS_LOSSY != 0;
+}
+
+__host__ __device__ __forceinline__
+constexpr bool lossyReturnEnabled() {
+  return returnEnabled() && lossyEnabled();
 }
 
 __host__ __device__ __forceinline__

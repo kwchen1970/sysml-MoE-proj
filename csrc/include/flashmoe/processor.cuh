@@ -452,7 +452,7 @@ namespace flashmoe::processor
               // prefix; short payloadBytes() puts regress to ~60% err on Slingshot
               // (wirecomp6r 62722201). WIN config = return-only + full put (5r).
               const size_t putBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
-              if constexpr (wire::returnEnabled()) {
+              if constexpr (wire::lossyReturnEnabled()) {
                 auto* scaleScratch = reinterpret_cast<float*>(workspace);
                 wire::quantizeCta<Element>(rowPtr, scaleScratch,
                   static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
@@ -481,10 +481,10 @@ namespace flashmoe::processor
           constexpr int bM = cute::get<0>(Tiler{});
           constexpr int bN = cute::get<1>(Tiler{});
           constexpr int Arch = TileGEMM1::TileArch::value;
-          // Return INT8→bf16: tile0 expands once; siblings wait on the upper half of
-          // tileSync (GEMM uses [0, world*nLx*ecTilesM); wire ready uses the next span).
-          // Ready value is stateNumber-tagged so epochs do not need an explicit reset.
-          if constexpr (wire::returnEnabled()) {
+          // Return INT8→bf16 (lossy only): tile0 expands once; siblings wait on the
+          // upper half of tileSync (GEMM uses [0, world*nLx*ecTilesM); wire ready
+          // uses the next span). Ready value is stateNumber-tagged (no reset race).
+          if constexpr (wire::lossyReturnEnabled()) {
             if (task.isPeerRemote()) {
               const uint nLx = E / world;
               const uint row = static_cast<uint>(task.tokenBatchStart()) / static_cast<uint>(bM);
