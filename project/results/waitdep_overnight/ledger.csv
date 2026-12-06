@@ -391,4 +391,4 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:09,wirecomp,ctadq,?,62728042,g8,fuse5,,,0,cancelled,locked defaults FULLPUT vs FUSE5
 2026-12-05 23:10,wirecomp,STATUS,harvest,align4k+dual,FAIL_NUM,still_fixing,0.501,61,8,fail_numerics,both authentic short; oopsym+rdzv0 next
 2026-12-05 23:10,wirecomp,oop_sym,2f66134,62728064,g8:4096:32,oop_sym,,,0,submitted,debug smoke vs DEDUPF5E32
-2026-12-05 23:10,wirecomp,rdzv0,30114a4,-,g8,rdzv0_sf,,,0,submitted,FI_CXI_RDZV_THRESHOLD=0 + scales_first short-put
+2026-12-05 23:10,wirecomp,rdzv0,30114a4,62728065,g8:4096:32,rdzv0_sf,,,0,submitted,FI_CXI_RDZV_THRESHOLD=0 + scales_first short-put
