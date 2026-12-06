@@ -448,15 +448,15 @@ namespace flashmoe::processor
             if (sDoRemotePut) {
               const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
               auto* rowPtr = reinterpret_cast<Element*>(task.cData[1] + symOffset);
-              // Full bf16-sized put window (compressed payload lives in the prefix).
-              // See dispatch.cuh: short puts on Slingshot correlated with ~63% miss.
-              const size_t putBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
+              // Return hop is numerically clean (wirecomp5r err=0); use short payload puts.
+              size_t putBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
               if constexpr (wire::returnEnabled()) {
-                // Reuse GEMM workspace as scale scratch (bM floats fits easily).
                 auto* scaleScratch = reinterpret_cast<float*>(workspace);
                 wire::quantizeCta<Element>(rowPtr, scaleScratch,
                   static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
                   static_cast<unsigned>(threads));
+                putBytes = wire::payloadBytes(static_cast<unsigned>(task.tileSize()),
+                                              static_cast<unsigned>(H));
               }
               if (!threadIdx.x) {
                 const auto flagSignal = SignalPayload<PacketStage::last>{

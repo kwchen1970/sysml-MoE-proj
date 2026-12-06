@@ -340,18 +340,14 @@ namespace flashmoe::subscriber
           ingredients.stash = peerIdx;
           if (topo == Topology::MIXED && pLI.isRemote) {
             if constexpr (wire::dispatchEnabled()) {
-              // Park scales in this peer/expert's GEMM0 staging (unused until GEMM0 runs).
-              // Use a single lane for in-place dequant: warp-striped expand still
-              // has same-round Element/int8 alias races that survive barriered stripes
-              // (observed ~63% isclose miss on g8 after race-fix rebuilds).
+              // Park scales in GEMM0 staging; warp-parallel high→low dequant (barriered).
+              // Dispatch quantize is out-of-place now — prior ~2.9% was in-place alias on put.
               const size_t stagingOffset = static_cast<size_t>(args.roundEC) * args.I * sizeof(Element) *
                 static_cast<size_t>(peerIdx * args.nLx + myLocalExIdx);
               auto* scaleScratch = reinterpret_cast<float*>(args.GEMM0Staging + stagingOffset);
-              if (laneId == 0) {
-                wire::dequantGroup<Element>(
-                  reinterpret_cast<Element*>(packet), scaleScratch,
-                  sigPayload.routedTokens, args.H, /*lane=*/0, /*stride=*/1);
-              }
+              wire::dequantGroup<Element>(
+                reinterpret_cast<Element*>(packet), scaleScratch,
+                sigPayload.routedTokens, args.H, laneId, WARP_SIZE);
               __syncwarp();
             }
             // col-major indexing

@@ -81,7 +81,46 @@ __device__ __forceinline__ __half fromFloat<__half>(const float v) { return from
 template <>
 __device__ __forceinline__ float fromFloat<float>(const float v) { return v; }
 
-/// CTA-cooperative: bf16/half [nRows,H] -> int8 + scales in-place. scaleSmem length >= nRows.
+/// CTA-cooperative out-of-place: bf16/half src[nRows,H] -> int8+scales at dst.
+/// src and dst must not alias (dispatch uses stage-1 send cell as dst scratch).
+template <typename Element>
+__device__ __forceinline__
+void quantizeCtaTo(const Element* __restrict__ src,
+                   void* __restrict__ dst,
+                   float* __restrict__ scaleSmem,
+                   const unsigned nRows,
+                   const unsigned H,
+                   const unsigned threads) {
+  if (nRows == 0 || H == 0) return;
+  for (unsigned r = threadIdx.x; r < nRows; r += threads) {
+    float amax = 0.f;
+    const Element* row = src + static_cast<size_t>(r) * H;
+    for (unsigned c = 0; c < H; ++c) {
+      amax = fmaxf(amax, fabsf(toFloat(row[c])));
+    }
+    scaleSmem[r] = amax > 0.f ? (amax / 127.f) : 1.f;
+  }
+  __syncthreads();
+
+  auto* __restrict__ i8 = reinterpret_cast<int8_t*>(dst);
+  const size_t nElem = static_cast<size_t>(nRows) * H;
+  for (size_t idx = threadIdx.x; idx < nElem; idx += threads) {
+    const unsigned r = static_cast<unsigned>(idx / H);
+    const float v = toFloat(src[idx]);
+    int qi = __float2int_rn(v / scaleSmem[r]);
+    qi = qi < -127 ? -127 : (qi > 127 ? 127 : qi);
+    i8[idx] = static_cast<int8_t>(qi);
+  }
+  __syncthreads();
+
+  auto* __restrict__ scalesOut = reinterpret_cast<float*>(i8 + nElem);
+  for (unsigned r = threadIdx.x; r < nRows; r += threads) {
+    scalesOut[r] = scaleSmem[r];
+  }
+  __syncthreads();
+}
+
+/// In-place wrapper (return path): safe via chunked read→barrier→write.
 template <typename Element>
 __device__ __forceinline__
 void quantizeCta(Element* __restrict__ buf,
@@ -102,10 +141,6 @@ void quantizeCta(Element* __restrict__ buf,
 
   auto* __restrict__ i8 = reinterpret_cast<int8_t*>(buf);
   const size_t nElem = static_cast<size_t>(nRows) * H;
-  // Chunked read→barrier→write: each thread parks K Element→int8 values in
-  // registers so we sync O(nElem/(threads*K)) times instead of O(nElem/threads).
-  // Chunk writes land in [base, base+threads*K), which cannot overlap unread
-  // Element storage at indices >= base+threads*K (those live at byte >= 2*...).
   constexpr unsigned K = 16u;
   const size_t chunk = static_cast<size_t>(threads) * K;
   for (size_t base = 0; base < nElem; base += chunk) {
@@ -113,7 +148,6 @@ void quantizeCta(Element* __restrict__ buf,
     #pragma unroll
     for (unsigned k = 0; k < K; ++k) {
       q[k] = 0;
-      // Coalesced: lane strides by 1 across the CTA within each k-row.
       const size_t idx = base + static_cast<size_t>(k) * threads + threadIdx.x;
       if (idx < nElem) {
         const unsigned r = static_cast<unsigned>(idx / H);

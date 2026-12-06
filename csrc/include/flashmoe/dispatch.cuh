@@ -190,23 +190,27 @@ namespace flashmoe
             stateNumber
           };
           if (topo == Topology::MIXED && lI.isRemote) {
-            // Always transfer a full bf16-sized window. Wire format packs int8+scales
-            // into the prefix; the trailing bytes are unused padding. Shrinking the
-            // NVSHMEM put to payloadBytes() alone was a suspect for Slingshot/CXI
-            // corruption (~63% isclose miss with correct in-place codecs).
-            const size_t putBytes = sizeof(VectorElement) * routedTokens * vH;
+            // Default: full bf16 window. With dispatch wire-compress, pack out-of-place
+            // into stage-1 send cell (idle during dispatch) and put payloadBytes only.
+            const cuda::std::byte* putSrc = reinterpret_cast<const cuda::std::byte*>(peerHeap);
+            size_t putBytes = sizeof(VectorElement) * routedTokens * vH;
             if constexpr (wire::dispatchEnabled()) {
               auto* scaleScratch = reinterpret_cast<float*>(
                 workspace + rTCL<PEL>(E) + sizeof(int) * (E + world));
-              wire::quantizeCta<Element>(
-                reinterpret_cast<Element*>(peerHeap), scaleScratch,
+              // Out-of-place: bf16 stays in <0,0>; int8+scales land in <1,0> scratch.
+              auto* wireDst = symHeap.advance<1, 0>(lI.peer, lI.expertLocalIdx);
+              wire::quantizeCtaTo<Element>(
+                reinterpret_cast<const Element*>(peerHeap), wireDst, scaleScratch,
                 static_cast<unsigned>(routedTokens), static_cast<unsigned>(H),
                 static_cast<unsigned>(threads));
+              putSrc = wireDst;
+              putBytes = wire::payloadBytes(static_cast<unsigned>(routedTokens),
+                                            static_cast<unsigned>(H));
             }
             if (!threadIdx.x) {
               nvshmem_putmem_signal_nbi(
                 symHeap.advance<0, 1>(epRank, lI.expertLocalIdx),
-                peerHeap,
+                putSrc,
                 putBytes,
                 signals + flagOffset,
                 cuda::std::bit_cast<uint64_t>(sigPayload),

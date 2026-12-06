@@ -1,0 +1,35 @@
+timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:4096:32,fuse5,3.033,0.000,6,ok,pre-fix baseline
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:4096:32,wirecomp1,162.065,65.223,6,fail_numerics,~63% err ~50x lat
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:8192:32,fuse5,6.258,0.000,6,ok,
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:8192:32,wirecomp1,207.444,65.879,6,fail_numerics,
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:16384:32,fuse5,12.202,0.000,6,ok,
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:16384:32,wirecomp1,417.668,64.626,6,fail_numerics,
+2026-12-05 15:26,wirecomp,wirecomp1,0aac6c0,62715828,g16:4096:32,fuse5,4.944,0.000,5,ok,
+2026-12-05 15:26,wirecomp,wirecomp1,0aac6c0,62715828,g16:4096:32,wirecomp1,174.827,86.378,5,fail_numerics,
+2026-12-05 16:09,wirecomp,wirecomp2,735fb6f,62718644,g8:4096:32,fuse5,2.900,0.000,6,ok,race-fix stripe
+2026-12-05 16:09,wirecomp,wirecomp2,735fb6f,62718644,g8:4096:32,wirecomp1,206.854,63.975,6,fail_numerics,alias fix insufficient
+2026-12-05 16:09,wirecomp,wirecomp2,735fb6f,62718573,g16:4096:32,fuse5,4.877,0.000,5,ok,
+2026-12-05 16:09,wirecomp,wirecomp2,735fb6f,62718573,g16:4096:32,wirecomp1,231.405,86.233,5,fail_numerics,
+2026-12-05 16:23,wirecomp,wirecomp4,6afc6d6,62719608,g8:4096:32,fuse5,3.027,0.000,3,ok,full bf16-sized puts
+2026-12-05 16:23,wirecomp,wirecomp4,6afc6d6,62719608,g8:4096:32,wirecomp1,1029.589,42.201,3,fail_numerics,err better lat worse
+2026-12-05 16:23,wirecomp,wirecomp4,6afc6d6,62719614,g16:4096:32,fuse5,4.869,0.000,3,ok,
+2026-12-05 16:23,wirecomp,wirecomp4,6afc6d6,62719614,g16:4096:32,wirecomp1,1402.565,53.493,3,fail_numerics,
+2026-12-05 16:22,wirecomp,wirecomp4,6afc6d6,62719594,g1:4096:32,wirecomp4,1.366,0.000,1,gate_idle,same-node wire path idle
+2026-12-05 16:22,wirecomp,wirecomp4,6afc6d6,62719594,g4:4096:32,wirecomp4,1.555,0.000,1,gate_idle,same-node wire path idle
+2026-12-05 15:41,retdedup,retdedup2,48a5cde,62717413,g1:4096:32,retdedup,1.371,0.000,1,ok,smoke
+2026-12-05 15:41,retdedup,retdedup2,48a5cde,62717413,g4:4096:32,retdedup,1.539,0.000,1,ok,smoke
+2026-12-05 15:43,retdedup,retdedup2,48a5cde,62717414,g8:4096:32,retdedup,,,5,fail_crash,illegal address
+2026-12-05 16:19,retdedup,retdedupfix,cfe86e2,62719401,g8:4096:32,fuse5,2.973,0.000,2,ok,runs after hang fixes
+2026-12-05 16:19,retdedup,retdedupfix,cfe86e2,62719401,g8:4096:32,retdedup,628.66,24.287,2,fail_numerics,~24% err ~210x lat
+2026-12-05 16:24,retdedup,retdedup5,d54b473,62719750,g1:4096:32,retdedup,1.374,0.000,1,ok,smoke
+2026-12-05 16:24,retdedup,retdedup5,d54b473,62719750,g4:4096:32,retdedup,1.562,0.000,1,ok,smoke
+2026-12-05 16:24,retdedup,retdedup5,d54b473,62719751,g8:4096:32,fuse5,3.145,0.000,1,ok,then cand hung
+2026-12-05 16:24,retdedup,retdedup5,d54b473,62719751,g8:4096:32,retdedup,,,0,fail_hang,scancel after 4.5min header-only log; blocked deps 753/754/755
+2026-12-05 19:45,wirecomp,wirecomp5d,23ec00d,62720838,g1/g4:4096:32,wirecomp5d,,,0,submitted,dispatch-only isolate gate
+2026-12-05 19:45,wirecomp,wirecomp5d,23ec00d,62720839,g8:4096:32,wirecomp5d,,,0,submitted,dispatch-only hop isolate REPS=3
+2026-12-05 19:45,wirecomp,wirecomp5d,23ec00d,62720840,g16:4096:32,wirecomp5d,,,0,submitted,dispatch-only hop isolate REPS=3
+2026-12-05 16:45,wirecomp,wirecomp5d,23ec00d,62721115,g8:4096:32,fuse5,3.063,0.000,3,ok,hop-isolate dispatch-only
+2026-12-05 16:45,wirecomp,wirecomp5d,23ec00d,62721115,g8:4096:32,wirecomp5d,887.572,2.934,3,fail_numerics,DISPATCH bad: ~2.9% err ~890ms
+2026-12-05 16:46,wirecomp,wirecomp5r,23ec00d,62721117,g8:4096:32,fuse5,3.023,0.000,3,ok,hop-isolate return-only
+2026-12-05 16:46,wirecomp,wirecomp5r,23ec00d,62721117,g8:4096:32,wirecomp5r,2.616,0.000,3,ok_speedup,RETURN good: 1.155x vs fuse5
