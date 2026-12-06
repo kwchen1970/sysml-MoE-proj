@@ -50,13 +50,18 @@ constexpr bool returnEnabled() {
   return FLASHMOE_WIRE_COMPRESS_RETURN != 0;
 }
 
+#ifndef FLASHMOE_WIRE_PUT_ALIGN
+#define FLASHMOE_WIRE_PUT_ALIGN 64u
+#endif
+
 __host__ __device__ __forceinline__
 constexpr size_t payloadBytes(const unsigned nRows, const unsigned H) {
   const size_t raw = static_cast<size_t>(nRows) * static_cast<size_t>(H)
                    + static_cast<size_t>(nRows) * sizeof(float);
-  // 64 B: CXI/Slingshot put lengths are happier at cache-line granularity;
-  // 16 B left some EC residues misaligned and correlated with ~63% isclose miss.
-  return (raw + 63u) & ~static_cast<size_t>(63);
+  // wirecomp7 @ 64 B: WIRE_BYTES ratio≈0.501 (authentic) but g8/g16 err≈61–84%.
+  // Override with -DFLASHMOE_WIRE_PUT_ALIGN=256|4096 for coarser CXI granules.
+  constexpr size_t A = static_cast<size_t>(FLASHMOE_WIRE_PUT_ALIGN);
+  return (raw + (A - 1u)) & ~(A - 1u);
 }
 
 __host__ __device__ __forceinline__

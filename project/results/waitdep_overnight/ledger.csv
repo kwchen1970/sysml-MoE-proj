@@ -108,3 +108,13 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722437,g1/g4:4096:32,wirecomp7,,,0,submitted,short-return gate
 2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722439,g8:4096/8192/16384:32,wirecomp7,,,0,submitted,short-return vs DEDUPF5E32 REPS=5
 2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,wirecomp7,,,0,submitted,short-return vs DEDUPF5E32 REPS=5
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722437,g1:4096:32,wirecomp7,1.395,0.000,1,ok,short-return gate
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722437,g4:4096:32,wirecomp7,1.564,0.000,4,ok,short-return gate
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,dedupf5e32,4.699,0.000,5,ok,short-return
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,wirecomp7,196.779,83.889,5,fail_numerics,ratio=0.501 authentic but ~84% err
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:4096:32,dedupf5e32,2.738,0.000,5,ok,short-return
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:4096:32,wirecomp7,188.654,61.470,5,fail_numerics,ratio=0.501 authentic but ~61% err
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:8192:32,dedupf5e32,5.227,0.000,5,ok,
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:8192:32,wirecomp7,199.771,61.780,5,fail_numerics,
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,dedupf5e32,10.598,0.000,5,ok,
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,wirecomp7,309.936,66.339,5,fail_numerics,
