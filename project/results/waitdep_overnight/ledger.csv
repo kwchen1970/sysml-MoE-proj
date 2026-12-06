@@ -294,3 +294,14 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:35,wirecomp,wirecomp10,017aac0,62726877,g16:4096:32,wirecomp10,,,0,submitted,afterok dual
 2026-12-05 21:35,wirecomp,wirecomp_sp_oob,21031f1,62726880,g8:4096:32,wirecomp_sp_oob,,,0,submitted,bt-scf2-spoob8
 2026-12-05 21:35,wirecomp,wirecomp_sp_oob,21031f1,62726882,g16:4096:32,wirecomp_sp_oob,,,0,submitted,bt-scf2-spoob16
+2026-12-05 22:00,wirecomp,wcretfix,2e0cb8f,62726862,g8,wcretfix,,,0,cancelled,FULLPUT vs FUSE5 deqpeer again
+2026-12-05 22:00,wirecomp,wcretfix,2e0cb8f,62726863,g16,wcretfix,,,0,cancelled,FULLPUT vs FUSE5 deqpeer again
+2026-12-05 22:00,wirecomp,wcretfix,2e0cb8f,62726864,g8dbg,wcretfix,,,0,cancelled,FULLPUT vs FUSE5 deqpeer again
+2026-12-05 22:00,wirecomp,spoob,21031f1,62726880,g8,spoob,,,0,cancelled,redundant remasure of known ~61% layout
+2026-12-05 22:00,wirecomp,spoob,21031f1,62726882,g16,spoob,,,0,cancelled,redundant remasure of known ~61% layout
+2026-12-05 22:01,wirecomp,spoob,21031f1,62726912,g8q,spoob,,,0,cancelled,c444 spoob free QOS for scf2
+2026-12-05 22:01,wirecomp,spoob,21031f1,62726913,g16,spoob,,,0,cancelled,c444 spoob free QOS for scf2
+2026-12-05 22:02,wirecomp,dualput,017aac0,62726874,build,dualput,,,0,building,wirecomp10 dual-put vs DEDUPF5E32
+2026-12-05 22:02,wirecomp,dualput,017aac0,62726875,g8,dualput,,,0,submitted,afterok dual build
+2026-12-05 22:02,wirecomp,dualput,017aac0,62726877,g16,dualput,,,0,submitted,afterok dual build
+2026-12-05 22:03,wirecomp,align4k,debbc2b,-,code,align4k,,,0,coded,PUT_ALIGN 4096 + zero pad; next after scf2/dual
