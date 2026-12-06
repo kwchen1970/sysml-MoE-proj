@@ -422,3 +422,5 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:20,wirecomp,recvquiet,a870c47,62728835,build,recvquiet,,,0,submitted,receiver quiet before dequant
 2026-12-05 23:20,wirecomp,recvquiet,a870c47,62728836,g8:4096:32,recvquiet,,,0,submitted,afterok build vs DEDUPF5E32
 2026-12-05 23:20,wirecomp,STATUS,shortput,FAIL_CLASS,g8,still_fixing,0.501,61,8,fail_numerics,7 levers ~61%; recvquiet in flight
+2026-12-05 22:15,wirecomp,oop_sym,2f66134,62728591,g8:4096:32,keep,2.714,0.000,4,ok,DEDUPF5E32
+2026-12-05 22:15,wirecomp,oop_sym,2f66134,62728591,g8:4096:32,oop_sym,168.080,61.868,4,fail_numerics,ratio=0.501 err~61% still_fixing
