@@ -382,3 +382,8 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:06,wirecomp,spoob,21031f1,62727982,g8,spoob,,,0,cancelled,known ~61% remasure
 2026-12-05 23:06,wirecomp,dualput,017aac0,62727981,g8,dualput,,,0,running,debug dual-put vs DEDUPF5E32
 2026-12-05 23:06,wirecomp,STATUS,align4k,FAIL_NUM,g8,still_fixing,0.501,61.9,8,fail_numerics,4KiB align no help; next dual+oopsym
+2026-12-05 23:08,wirecomp,dualput,017aac0,62727981,g8:4096:32,dedupf5e32,2.686,0.000,8,ok,debug keep (mislabeled fuse5 in sweep)
+2026-12-05 23:08,wirecomp,dualput,017aac0,62727981,g8:4096:32,dualput,183.606,61.498,8,fail_numerics,ratio=0.501 authentic; dual int8+scales signal same ~61% class
+2026-12-05 23:08,wirecomp,dualput,017aac0,62726875,g8,dualput,,,0,cancelled,redundant after debug ~61%
+2026-12-05 23:08,wirecomp,dualput,017aac0,62726877,g16,dualput,,,0,cancelled,redundant after debug ~61%
+2026-12-05 23:08,wirecomp,STATUS,dualput,FAIL_NUM,g8,still_fixing,0.501,61.5,8,fail_numerics,scales-first+align4k+dual all ~61%; oopsym next
