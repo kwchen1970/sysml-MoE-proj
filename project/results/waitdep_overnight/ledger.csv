@@ -506,3 +506,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-06 00:25,wirecomp,wirecomp12,1a7dbdc,62733553,g8:8192:32,wirecomp12,207.287,3.669,2,fail_numerics,S-sweep residual stable ~3.65%
 2026-12-06 00:25,wirecomp,wirecomp12,1a7dbdc,62733553,g8:16384:32,wirecomp12,289.015,3.680,2,fail_numerics,S-sweep residual stable
 2026-12-06 00:25,wirecomp,CLOSED,f369369,n/a,g8+g16,int8-short,,,0,no_gain,err≤0.25 impossible under rtol gate; quant floor~3.64%; also no speedup
+2026-12-06 00:41,wirecomp,wcretfix,9ddc999,62734599,g8:sweep,fuse5,~3.1,0.000,4,ok_vs_fuse5_only,LOSSY=0 full bf16 puts; NOT vs DEDUPF5E32; no WIRE_BYTES cut — do not promote (wirecomp5r class)
+2026-12-06 00:41,wirecomp,wcretfix,9ddc999,62734600,g16:sweep,fuse5,~4.9,0.000,3,ok_vs_fuse5_only,LOSSY=0 full puts; plumbing fix useful; keep bar still DEDUPF5E32
+2026-12-06 00:41,wirecomp,STATUS,wcretfix,NO_KEEP,vs_FUSE5,LOSSY0_fullput,,,0,no_promote,[Fix wirecomp g8 errors] plumbing green vs FUSE5 only; int8 lane remains CLOSED
