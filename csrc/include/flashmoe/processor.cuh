@@ -450,13 +450,22 @@ namespace flashmoe::processor
               auto* rowPtr = reinterpret_cast<Element*>(task.cData[1] + symOffset);
               // Short payload puts when return compress is on (int8+scales).
               // Authenticity requires putBytes < full bf16 window (see wire::recordPut).
+              // Do NOT fall back to full-sized puts — that is not a wire win.
               const size_t fullBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
               size_t putBytes = fullBytes;
+              const cuda::std::byte* putSrc = task.cData[1] + symOffset;
               if constexpr (wire::returnEnabled()) {
                 auto* scaleScratch = reinterpret_cast<float*>(workspace);
-                wire::quantizeCta<Element>(rowPtr, scaleScratch,
+                // Out-of-place: pack into this m-row's GEMM0 staging strip (idle after
+                // GEMM1 for syncIdx). Avoids in-place alias + lets put read a clean slab.
+                auto* wireDst = task.cData[0]
+                  + static_cast<size_t>(mCoord) * static_cast<size_t>(bM)
+                    * static_cast<size_t>(I) * sizeof(Element);
+                wire::quantizeCtaTo<Element>(
+                  rowPtr, wireDst, scaleScratch,
                   static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
                   static_cast<unsigned>(threads));
+                putSrc = reinterpret_cast<const cuda::std::byte*>(wireDst);
                 putBytes = wire::payloadBytes(static_cast<unsigned>(task.tileSize()),
                                               static_cast<unsigned>(H));
               }
@@ -468,20 +477,15 @@ namespace flashmoe::processor
                   static_cast<uint>(mCoord), task.tileSize(), sProducerBit, stateNumber,
                 };
                 const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
-                // Split put→quiet→signal for short CXI payloads. Fused
-                // putmem_signal_nbi @ payloadBytes correlated with ~61–84% err
-                // (wirecomp7) despite authentic WIRE_BYTES ratio≈0.5.
                 if constexpr (wire::returnEnabled()) {
-                  nvshmem_putmem_nbi(task.rcData + symOffset,
-                                    task.cData[1] + symOffset,
-                                    putBytes, task.pe());
-                  nvshmem_quiet();
-                  nvshmemx_signal_op(task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  // Split put + quiet + signal: fused putmem_signal_nbi + short
+                  // payloadBytes → ~61–84% err on CXI (wirecomp6r/7).
+                  wire::putMemThenSignal(task.rcData + symOffset, putSrc, putBytes,
+                                         task.flags, sigPayload, task.pe());
                 } else {
-                  nvshmem_putmem_signal_nbi(task.rcData + symOffset,
-                                            task.cData[1] + symOffset,
-                                            putBytes,
-                                            task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  nvshmem_putmem_signal_nbi(task.rcData + symOffset, putSrc, putBytes,
+                                            task.flags, sigPayload, NVSHMEM_SIGNAL_SET,
+                                            task.pe());
                 }
               }
               __syncthreads();
