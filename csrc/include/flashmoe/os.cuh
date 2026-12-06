@@ -247,7 +247,11 @@ namespace flashmoe::os
         visitedB[i] = BitSet{0U};
       }
       for (uint i = threadIdx.x; i < world; i += threads) {
-        pLB[i] = gpL[i];
+        // pliB, not the batch-0 peer table. Same-node GEMM1 writes its result
+        // and return flag through remoteSHeap/remoteSFlags. Batch 0's table
+        // lands those in the first microbatch, and the batch-1 subscriber
+        // never enqueues that combine (job 62744743: 512 tasks, ~56% error).
+        pLB[i] = pipe->pli[i];
         statusB[i] = 0U;
       }
       for (uint i = threadIdx.x; i < bScL; i += threads) {

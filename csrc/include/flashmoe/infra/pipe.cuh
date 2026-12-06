@@ -29,8 +29,8 @@ struct PipeState {
   static constexpr size_t COUNTER_BYTES = 5 * sizeof(uint);
 
   uint extraBound = 0;
-  // Tasks the bound counts and the subscribers never enqueue. Job 62742638
-  // finished every real task at bound-512 and then waited. 512 = nLx*world*tilesN1.
+  // Unused. A previous exit treated bound-scheduled <= this as "done".
+  // That gap was same-node combine still pointed at batch 0's flags.
   uint retireSlack = 0;
   uint nLx = 0;
   uint H = 0;

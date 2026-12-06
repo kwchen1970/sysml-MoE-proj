@@ -564,17 +564,12 @@ namespace flashmoe::scheduler
     // reaches its target and still armed after admit. A few seconds with no
     // exit is a hang for this kernel; the printf names the stuck counters.
     unsigned long long pipeStartClk = 0;
-    // Published count at admit. Batch 1 is finished when it has published
-    // more than that and every published task has completed. The task bound
-    // stays above that count (job 62742638: scheduled 7680, bound 8192).
-    uint pipePubAtAdmit = 0;
     if constexpr (!Pipe2) {
       (void)pipe;
       (void)pipeDispatchBlocks;
       (void)pipeSubscriberWarps;
       (void)pipeAdmitted;
       (void)pipeStartClk;
-      (void)pipePubAtAdmit;
     }
     if (!ranAffinity) while (scheduled < tTB || (Pipe2 && !pipeAdmitted)) {
       if constexpr (Pipe2) {
@@ -678,31 +673,15 @@ namespace flashmoe::scheduler
         if (doAdmit) {
           pipeAdmitted = true;
           if (!threadIdx.x) {
-            pipePubAtAdmit = trapPub;
             cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tb{*taskBound};
             tTB = tb.load(cuda::memory_order_relaxed);
           }
           tTB = __shfl_sync(0xffffffff, tTB, 0);
         }
+        // Exit only when every counted task is scheduled. A leftover gap is
+        // missing work (job 62744743: 7680/8192, batch 1 ~56% wrong), and the
+        // watchdog above prints the counters if that state holds.
         if (pipeAdmitted && scheduled >= tTB) {
-          break;
-        }
-        // Job 62743779 retired during a transient published==completed gap
-        // (error ~99%). The real end, from 62742638, is the same equality with
-        // the bound only retireSlack above scheduled.
-        uint doExit = 0;
-        if (threadIdx.x == 0 && pipe != nullptr && pipeAdmitted && pipePubAtAdmit != 0
-            && trapPub > pipePubAtAdmit && trapPub == trapDone && trapPub == scheduled
-            && readyGemm == 0 && tTB >= scheduled
-            && (tTB - scheduled) <= pipe->retireSlack) {
-          doExit = 1;
-        }
-        doExit = __shfl_sync(0xffffffff, doExit, 0);
-        if (doExit) {
-          if (threadIdx.x == 0) {
-            printf("pipe2: retire scheduled=%u bound=%u published=%u\n", scheduled, tTB, trapPub);
-          }
-          tTB = scheduled;
           break;
         }
       }
