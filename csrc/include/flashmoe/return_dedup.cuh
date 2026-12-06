@@ -212,7 +212,8 @@ namespace flashmoe::dedup {
     __syncthreads();
 
     // Pass 1.5: compact owners into a dense record list (staged at head of retCompact).
-    // Serial-per-unique emit was ~12× vs FUSE5; batched emit below kills that tax.
+    // One row per unique token (≤ S). FULL pairs are marked and float-summed in pass 2
+    // with stock pairReduce rounding (bf16 each leg, then add) to kill residual err%.
     struct __align__(8) RetRec {
       uint32_t tok, flags, ej0, ej1, p0bits, p1bits;
     };
@@ -301,8 +302,10 @@ namespace flashmoe::dedup {
         }
         #pragma unroll
         for (int t = 0; t < 8; ++t) {
-          float v = toF(b0[t]) * p0;
-          if (has1) v += toF(b1[t]) * p1;
+          // Match stock combine + pairReduce: scale→bf16 per leg, then add in float→bf16.
+          // Direct float sum of both legs was a residual ~0.02% isclose miss source.
+          float v = toF(toB(toF(b0[t]) * p0));
+          if (has1) v += toF(toB(toF(b1[t]) * p1));
           bo[t] = toB(v);
         }
         auto* dst = reinterpret_cast<uint4*>(
