@@ -369,3 +369,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:01,wirecomp,align4k,debbc2b,62727468,g16,align4k,,,0,cancelled,afterok stuck despite build COMPLETED
 2026-12-05 23:01,wirecomp,align4k,debbc2b,62727805,g8,align4k,,,0,submitted,resubmit no-dep vs DEDUPF5E32
 2026-12-05 23:01,wirecomp,align4k,debbc2b,62727806,g16,align4k,,,0,submitted,resubmit no-dep vs DEDUPF5E32
+2026-12-05 22:01,wirecomp,scales_first,30114a4,62727573,g8:4096/8192,scales_first,,,0,cancelled,debug confirm cancelled queue churn; smoke 62727234 stands
+2026-12-05 22:01,wirecomp,wirecomp9c,ba2d2f4,62727574,g8:4096,wirecomp9c,,,0,cancelled,debug confirm cancelled; smoke 62726358 stands (~61%)
+2026-12-05 22:01,wirecomp,scales_first,30114a4,VERDICT,g8:4096:32,scales_first,174.141,61.213,2,NO_KEEP,ratio=0.501≪1 but err~61%>0.25; head-vs-trailer scale layout not CXI axis; next=dual-put (wirecomp10 017aac0) separate scales+int8 — not OOP quiet/blocking
+2026-12-05 22:01,wirecomp,wirecomp10,017aac0,NEXT,g8+g16,wirecomp10,,,0,proposed,NEXT DISTINCT LEVER: dual-put int8 nbi + scales signal/put; bin ready; peer jobs 62726875/877 queued
