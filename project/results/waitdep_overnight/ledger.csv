@@ -347,3 +347,9 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:52,wirecomp,align4k,debbc2b,62727467,g8,align4k,,,0,submitted,afterok build vs DEDUPF5E32
 2026-12-05 22:52,wirecomp,align4k,debbc2b,62727468,g16,align4k,,,0,submitted,afterok build vs DEDUPF5E32
 2026-12-05 22:52,wirecomp,STATUS,scales_first,FAIL_NUM,g8,still_fixing,0.501,61.2,8,fail_numerics,authentic short put; err~61 same as wirecomp7; next dual+align4k
+2026-12-05 21:51,wirecomp,wirecomp_sp_oob,21031f1,62725770,g8+g16,spoob,,,0,cancelled,orig Dependency-pending; class closed via 62726358
+2026-12-05 21:51,wirecomp,wirecomp9c,ba2d2f4,62726358,g8:4096:32,dedupf5e32,2.766,0.000,2,ok,spoob-class keep
+2026-12-05 21:51,wirecomp,wirecomp9c,ba2d2f4,62726358,g8:4096:32,wirecomp9c,175.644,61.702,2,fail_numerics,spoob-class: ratio=0.501 nPuts=32 put~8.19M/16.34M; no SEGV; ~63x slower
+2026-12-05 21:51,wirecomp,scales_first,30114a4,62727234,g8:4096:32,dedupf5e32,2.599,0.000,2,ok,smoke keep mean~2.60
+2026-12-05 21:51,wirecomp,scales_first,30114a4,62727234,g8:4096:32,scales_first,174.141,61.094,2,fail_numerics,ratio=0.501 err~61% same class as data-first; r1 181.8/60.98 r2 166.5/61.21
+2026-12-05 21:51,wirecomp,STATUS,shortput,LANE,g8,still_fixing,,,0,still_fixing,spoob+scales_first no_gain; dual 62726875/77 + a4k 62727466 pending
