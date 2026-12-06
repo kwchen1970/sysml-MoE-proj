@@ -149,8 +149,10 @@ namespace flashmoe::os
     auto* __restrict__ eCs = reinterpret_cast<int*>(scratch);
     if (!threadIdx.x) {
       // Expert computation expectant tasks
-      // actual amount unknown a priori, so we use upper bound and self-correct at runtime
-      *taskBound = ctx.nLx * ctx.world * ecTilesM * (tilesN0 + tilesN1);
+      // actual amount unknown a priori, so we use upper bound and self-correct at runtime.
+      // dispPeers is world on the keep path and nodeSize when experts are node-local.
+      // Remote peers are not in the bound: they never post a first-stage flag.
+      *taskBound = ctx.nLx * ctx.dispPeers * ecTilesM * (tilesN0 + tilesN1);
     }
     for (uint i = threadIdx.x; i < E; i += threads) {
       eCs[i] = expertCounts[i];
@@ -257,8 +259,11 @@ namespace flashmoe::os
       const auto tIdx = threadIdx.x - WARP_SIZE;
       subscriber::Args args{
         ctx.signals, ctx.tQ, ctx.GEMM0Staging, senseBitset, subVisitedSet, interrupt, tQHeads,
-        pL, lX, eL, status, taskBound, ctx.world, ctx.nLx, static_cast<uint>(ctx.nLx * ctx.world),
-        ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber
+        pL, lX, eL, status, taskBound, ctx.world, ctx.nLx,
+        // Stage-2 offset stays [world, nLx], even when the first-stage scan is node-local.
+        static_cast<uint>(ctx.nLx) * static_cast<uint>(ctx.world),
+        ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber,
+        static_cast<int>(ctx.dispPeers), static_cast<int>(ctx.dispBase)
       };
       subscriber::start<topo, subscriberCount, bM, ElementC>(symHeap, args, fSbSL);
     }

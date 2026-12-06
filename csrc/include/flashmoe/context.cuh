@@ -51,6 +51,9 @@ namespace flashmoe {
     const uint16_t epRank = 0;
     const uint16_t myPE = 0;
     const Topology topo = Topology::MIXED;
+    // First-stage dispatch flags. Keep: every rank. Replica: this node only.
+    const uint16_t dispPeers = 0;
+    const uint16_t dispBase = 0;
     const dedup::Params dd{};
   };
 

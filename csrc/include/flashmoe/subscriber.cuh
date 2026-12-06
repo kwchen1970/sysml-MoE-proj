@@ -47,6 +47,8 @@ namespace flashmoe::subscriber
     const uint ecSignalCount;
     const uint16_t tIdx;
     const uint8_t stateNumber;
+    const int dispPeers; // world, or nodeSize when every expert is replicated on the node
+    const int dispBase;  // first ep rank of that peer group
 
     __device__ __forceinline__
     Args(uint64_t* const& _signals, Task* const& tq,
@@ -65,7 +67,7 @@ namespace flashmoe::subscriber
          const int& epRank_, const uint& roundEC_, const int& experts_,
          const int& ffn_i_size,
          const uint& tid_, const int& tilesN0_, const int& tilesN1_, const int& eCTilesM_,
-         const uint16_t& sNo) :
+         const uint16_t& sNo, const int& dPeers, const int& dBase) :
       flags(_signals),
       tQ(tq + tid_),
       GEMM0Staging(gemm0Staging),
@@ -85,7 +87,9 @@ namespace flashmoe::subscriber
       E(experts_), I(ffn_i_size),
       tilesN0(tilesN0_), tilesN1(tilesN1_), ecTilesM(eCTilesM_), ecSignalCount(ecTilesM * tilesN1),
       tIdx(tid_),
-      stateNumber(sNo) {
+      stateNumber(sNo),
+      dispPeers(dPeers),
+      dispBase(dBase) {
     }
   };
 
@@ -241,14 +245,16 @@ namespace flashmoe::subscriber
       const auto warpId = args.tIdx / WARP_SIZE;
       for (int i = 0; i < stageLength; ++i) {
         // note we do not need to check sense bits here because it is guaranteed that
-        // every mailbox covered here will always be updated per epoch by every process in the world.
+        // every mailbox covered here will always be updated per epoch by every process
+        // in the dispatch group (the world, or this node when BT_REPLICA is on).
         const auto vSIdx = i / bSw;
         const auto vIdx = i % bSw;
-        // BT-FUSE-3: scan [W, nLx] flags expert-major so all peers' row blocks of one local
-        // expert are enqueued together and share its weights in L2 (W x weight reads otherwise).
+        // BT-FUSE-3: scan [peers, nLx] flags expert-major so all peers' row blocks of one local
+        // expert are enqueued together and share its weights in L2 (peers x weight reads otherwise).
+        // Keep: peers == world and dispBase == 0, so this is slot%world / slot/world.
         const auto slot = warpId + i * sNW;
-        const auto peerIdx = slot % args.world;
-        const auto myLocalExIdx = slot / args.world;
+        const auto peerIdx = args.dispBase + (slot % args.dispPeers);
+        const auto myLocalExIdx = slot / args.dispPeers;
         const auto flagIdx = peerIdx * args.nLx + myLocalExIdx;
         const auto pLI = args.pL[peerIdx];
         uint64_t signal = SignalConstants::ground;
@@ -626,7 +632,9 @@ namespace flashmoe::subscriber
 
     // first stage
     constexpr auto sNW = subscriberCount / WARP_SIZE;
-    const auto fSfC = args.world * args.nLx; // first stage flag count
+    // Replica waits only on same-node peers. gfSfC stays world*nLx: stage-2 flags
+    // are still addressed after the full [world, nLx] mailbox.
+    const auto fSfC = args.dispPeers * args.nLx;
     const auto fSl = fSfC / sNW + (args.tIdx / WARP_SIZE < fSfC % sNW);
     auto fSp = fSl; // first stage pending
 

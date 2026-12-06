@@ -25,6 +25,7 @@
 #include "infra/signal.cuh"
 #include "infra/heap.cuh"
 #include "infra/dedup_params.cuh"
+#include "infra/replica.cuh"
 
 #if !defined(CHECK_CUDA)
 #  define CHECK_CUDA(e)                                      \
@@ -123,7 +124,7 @@ namespace flashmoe {
                                  const int &myPE, const uint &E, const uint &nLx,
                                  cuda::std::byte *const&sHeap, uint64_t *const&signals,
                                  PEL *const&pel, PLI *const&pli, ELI *const&eli, LXI *const&lxi,
-                                 cudaStream_t stream) {
+                                 cudaStream_t stream, const bool requireLocal = false) {
 #if defined(FLASHMOE_NVTX) && FLASHMOE_NVTX
     const flashmoeRange range{"FlashMoE::expertParallelBookkeeping"};
 #endif
@@ -144,6 +145,12 @@ namespace flashmoe {
       auto *rFlags = static_cast<uint64_t *>(nvshmem_ptr(signals, pe));
       const uint lxIdx = lxIndices[epRank]++;
       const auto isRemote = rSheap == nullptr;
+      // Replica mode retargets every expert onto this node. A null nvshmem_ptr
+      // means the subscriber would wait on a peer that never posts a flag.
+      if (requireLocal && isRemote) {
+        throw std::runtime_error(
+          "BT_REPLICA: a destination is off-node (nvshmem_ptr is null); refusing to launch");
+      }
 
       // PEL
       pelHost[i].isRemote = isRemote;
@@ -228,6 +235,11 @@ namespace flashmoe {
 
     if (nvshmemx_init_status() == NVSHMEM_STATUS_NOT_INITIALIZED) {
       throw std::runtime_error("nvshmem is not initialized");
+    }
+    const auto rp = replica::planFor(args.epRank, args.epWorld, static_cast<int>(args.numExperts),
+                                      nvshmem_team_n_pes(NVSHMEM_TEAM_SHARED), replica::requested());
+    if (static_cast<int>(args.numLocalExperts) != rp.nLx) {
+      throw std::runtime_error("BT_REPLICA: numLocalExperts does not match the placement plan");
     }
     const bool elementBytesConditions = cutlass::ispow2(args.elementBytes) &&
                                         (args.elementBytes == 2 || args.elementBytes == 4 || args.elementBytes == 8);
@@ -342,7 +354,10 @@ namespace flashmoe {
     uint dedupForwarders = 0;
     {
       const char* env = std::getenv("BT_DEDUP");
-      const bool want = args.topo == Topology::MIXED && (env == nullptr || std::atoi(env) != 0);
+      // Replica clears isRemote, so the dedup forwarders would wait on signals
+      // dispatch never sends. Leave dedup armed only on the keep placement.
+      const bool want = !rp.active && args.topo == Topology::MIXED &&
+                        (env == nullptr || std::atoi(env) != 0);
       if (want) {
         const int nodeSize = nvshmem_team_n_pes(NVSHMEM_TEAM_SHARED_INDEX);
         const int world = args.epWorld;
@@ -412,7 +427,8 @@ namespace flashmoe {
     }
     CHECK_CUDA(cudaPeekAtLastError());
     expertParallelBookkeeping(expertToEpRank, epRankToGlobalRank, args.epWorld, args.myPE,
-                              args.numExperts, args.numLocalExperts, sHeap, signals, pel, pli, eli, lxi, stream);
+                              args.numExperts, args.numLocalExperts, sHeap, signals, pel, pli, eli, lxi, stream,
+                              rp.active);
 
     return Context{
       .symHeap = sHeap,
@@ -448,6 +464,8 @@ namespace flashmoe {
       .epRank = args.epRank,
       .myPE = args.myPE,
       .topo = args.topo,
+      .dispPeers = static_cast<uint16_t>(rp.dispPeers),
+      .dispBase = static_cast<uint16_t>(rp.dispBase),
       .dd = ddp
     };
   }

@@ -3,12 +3,14 @@
  ******************************************************************************/
 // E2E correctness test and benchmark of fused distributed MoE kernel
 #include <charconv>
+#include <cstdio>
 #include <limits>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <random> // for seeds
 #include <stdexcept>
+#include <vector>
 
 #include <mpi.h>
 
@@ -346,7 +348,10 @@ void kickstart(const Options& opts) {
   if (opts.k > opts.E) {
     throw std::invalid_argument("k must be at most number of experts");
   }
-  const auto numLocalExperts = opts.E / world;
+  // BT_REPLICA (default off) replicates every expert onto the node. One node is a no-op.
+  const auto rp = flashmoe::replica::planFor(epRank, world, static_cast<int>(opts.E),
+    nvshmem_team_n_pes(NVSHMEM_TEAM_SHARED), flashmoe::replica::requested());
+  const auto numLocalExperts = rp.nLx;
   const auto tilesN1 = opts.H / bN1;
   const auto tilesK0 = opts.H / bK0;
   const auto tilesK1 = opts.I / bK1;
@@ -520,30 +525,105 @@ void kickstart(const Options& opts) {
     static_cast<uint16_t>(numLocalExperts), kernelTopo
   };
   const auto workspaceBytesMiB = static_cast<double>(flashmoe::getWorkspaceBytes(args)) / static_cast<double>(1024 * 1024);
-  // blocked partitioning
-  // for 8 experts and 4 ranks
-  // rank 0 gets [E0, E1], rank 1 gets [E2, E3] and so on
+  // Keep path: contiguous blocks, expert e on rank e / (E/world).
+  // Replica path: dest = myNode * nodeSize + (canonicalOwner % nodeSize).
+  // That set is identical on every node, so local expert indices match.
   std::vector<int> expertToEpRank(opts.E);
-  for (int i = 0; i < world; ++i) {
-    for (int j = 0; j < numLocalExperts; ++j) {
-      expertToEpRank[i * numLocalExperts + j] = i;
-    }
+  for (int e = 0; e < static_cast<int>(opts.E); ++e) {
+    expertToEpRank[e] = rp.dest(e);
   }
-  std::vector<int> epRankToGlobalRank(world);
+  std::vector<int> epRankToGlobalRank(static_cast<size_t>(world));
   for (int i = 0; i < world; ++i) {
     epRankToGlobalRank[i] = i;
   }
   auto gateCtx = flashmoe::initializeGate(bNGate, opts.E, roundS, stream);
   auto moeContext = flashmoe::initialize(args, Arch,expertToEpRank.data(), epRankToGlobalRank.data(), stream);
 
-  size_t expertBase = static_cast<size_t>(epRank) * numLocalExperts;
-  auto* __restrict__ localExpertUpWeights = expertUpWeights + (expertBase * static_cast<size_t>(opts.H) * opts.I);
-  auto* __restrict__ localExpertUpVWeights = mt == flashmoe::MLPMatmulType::gated ?
-    expertUpV + (expertBase * static_cast<size_t>(opts.H) * opts.I) : nullptr;
-  auto* __restrict__ localExpertDownWeights = expertDownWeights + (expertBase * static_cast<size_t>(opts.I) * opts.H);
-  auto* __restrict__ localBiasUp = biasUp + (expertBase * opts.I);
-  auto* __restrict__ localBiasUpV = mt == flashmoe::MLPMatmulType::gated ? biasUpV + (expertBase * opts.I) : nullptr;
-  auto* __restrict__ localBiasDown = biasDown + (expertBase * opts.H);
+  Element* replicaUp = nullptr;
+  Element* replicaUpV = nullptr;
+  Element* replicaDown = nullptr;
+  Element* replicaBiasUp = nullptr;
+  Element* replicaBiasUpV = nullptr;
+  Element* replicaBiasDown = nullptr;
+  Element* localExpertUpWeights = nullptr;
+  Element* localExpertUpVWeights = nullptr;
+  Element* localExpertDownWeights = nullptr;
+  Element* localBiasUp = nullptr;
+  Element* localBiasUpV = nullptr;
+  Element* localBiasDown = nullptr;
+  if (rp.active) {
+    std::vector<int> localIds;
+    localIds.reserve(static_cast<size_t>(rp.nLx));
+    for (int e = 0; e < static_cast<int>(opts.E); ++e) {
+      if (expertToEpRank[e] == epRank) {
+        localIds.push_back(e);
+      }
+    }
+    if (static_cast<int>(localIds.size()) != rp.nLx) {
+      throw std::runtime_error("BT_REPLICA: local expert list size mismatch");
+    }
+    // Same rank-in-node on every node must host the same expert ids, in the same order
+    // bookkeeping uses (increasing expert id). A mismatch would GEMM the wrong weights.
+    std::vector<int> gathered(static_cast<size_t>(world) * static_cast<size_t>(rp.nLx));
+    if (MPI_Allgather(localIds.data(), rp.nLx, MPI_INT, gathered.data(), rp.nLx, MPI_INT, MPI_COMM_WORLD) !=
+        MPI_SUCCESS) {
+      throw std::runtime_error("BT_REPLICA: MPI_Allgather of local expert ids failed");
+    }
+    for (int r = 0; r < world; ++r) {
+      if ((r % rp.nodeSize) != rp.rankInNode) {
+        continue;
+      }
+      for (int j = 0; j < rp.nLx; ++j) {
+        if (gathered[static_cast<size_t>(r) * static_cast<size_t>(rp.nLx) + static_cast<size_t>(j)] != localIds[j]) {
+          throw std::runtime_error("BT_REPLICA: local expert ids differ across nodes");
+        }
+      }
+    }
+    auto pack = [&](Element*& dst, const Element* src, const size_t stride) {
+      CHECK_CUDA(cudaMallocAsync(&dst, sizeof(Element) * stride * localIds.size(), stream));
+      for (size_t i = 0; i < localIds.size(); ++i) {
+        CHECK_CUDA(cudaMemcpyAsync(dst + i * stride, src + static_cast<size_t>(localIds[i]) * stride,
+          sizeof(Element) * stride, cudaMemcpyDeviceToDevice, stream));
+      }
+    };
+    const size_t weightStride = static_cast<size_t>(opts.H) * opts.I;
+    pack(replicaUp, expertUpWeights, weightStride);
+    if constexpr (mt == flashmoe::MLPMatmulType::gated) {
+      pack(replicaUpV, expertUpV, weightStride);
+      pack(replicaBiasUpV, biasUpV, opts.I);
+    }
+    pack(replicaDown, expertDownWeights, weightStride);
+    pack(replicaBiasUp, biasUp, opts.I);
+    pack(replicaBiasDown, biasDown, opts.H);
+    localExpertUpWeights = replicaUp;
+    localExpertUpVWeights = replicaUpV;
+    localExpertDownWeights = replicaDown;
+    localBiasUp = replicaBiasUp;
+    localBiasUpV = replicaBiasUpV;
+    localBiasDown = replicaBiasDown;
+    if (epRank == 0) {
+      fprintf(stderr, "BT_REPLICA placement active nLx=%d nodeSize=%d nodes=%d experts",
+        rp.nLx, rp.nodeSize, rp.nodes);
+      for (const int id : localIds) {
+        fprintf(stderr, " %d", id);
+      }
+      fprintf(stderr, "\n");
+    }
+  } else {
+    // Original contiguous slice. Replica mode is off, or this job is one node.
+    const size_t expertBase = static_cast<size_t>(epRank) * static_cast<size_t>(numLocalExperts);
+    localExpertUpWeights = expertUpWeights + (expertBase * static_cast<size_t>(opts.H) * opts.I);
+    localExpertUpVWeights = mt == flashmoe::MLPMatmulType::gated ?
+      expertUpV + (expertBase * static_cast<size_t>(opts.H) * opts.I) : nullptr;
+    localExpertDownWeights = expertDownWeights + (expertBase * static_cast<size_t>(opts.I) * opts.H);
+    localBiasUp = biasUp + (expertBase * opts.I);
+    localBiasUpV = mt == flashmoe::MLPMatmulType::gated ? biasUpV + (expertBase * opts.I) : nullptr;
+    localBiasDown = biasDown + (expertBase * opts.H);
+    if (epRank == 0) {
+      fprintf(stderr, "BT_REPLICA placement off nLx=%d nodeSize=%d nodes=%d\n",
+        rp.nLx, rp.nodeSize, rp.nodes);
+    }
+  }
 
   constexpr auto isGated = mt == flashmoe::MLPMatmulType::gated;
   const flashmoe::moe::KernelArgs kArgs{
@@ -691,6 +771,12 @@ void kickstart(const Options& opts) {
   CHECK_CUDA(cudaFreeAsync(expertDownWeights, stream));
   CHECK_CUDA(cudaFreeAsync(biasUp, stream));
   CHECK_CUDA(cudaFreeAsync(biasDown, stream));
+  if (replicaUp) CHECK_CUDA(cudaFreeAsync(replicaUp, stream));
+  if (replicaUpV) CHECK_CUDA(cudaFreeAsync(replicaUpV, stream));
+  if (replicaDown) CHECK_CUDA(cudaFreeAsync(replicaDown, stream));
+  if (replicaBiasUp) CHECK_CUDA(cudaFreeAsync(replicaBiasUp, stream));
+  if (replicaBiasUpV) CHECK_CUDA(cudaFreeAsync(replicaBiasUpV, stream));
+  if (replicaBiasDown) CHECK_CUDA(cudaFreeAsync(replicaBiasDown, stream));
   CHECK_CUDA(cudaFreeAsync(expertCounts, stream));
   CHECK_CUDA(cudaFreeAsync(moeOut, stream));
   CHECK_CUDA(cudaFreeAsync(referenceInput, stream));
