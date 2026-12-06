@@ -485,3 +485,5 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:45,wirecomp,wirecomp13,08f7c00,62732391,g8:4096:32,wirecomp13,195.189,3.744,3,fail_numerics,dual-put NO HELP vs wc12; ratio=0.501; ~75x slower than keep
 2026-12-05 23:45,wirecomp,wirecomp13,08f7c00,62732392,g16:4096:32,wirecomp13,216.654,5.357,3,fail_numerics,dual-put NO HELP; ratio=0.501; ~45x slower
 2026-12-05 23:45,wirecomp,STATUS,peerdeq,RESIDUAL,g8/g16,err3.6/5.3,0.501,3.7,6,fail_numerics,authentic short-put; dual no help; still >0.25 and much slower
+2026-12-05 23:56,wirecomp,wirecomp13,08f7c00,62732392,g16:4096:32,wirecomp13,216.654,5.357,3,fail_numerics,peer+dual g16 same ~5.3% as fused peer
+2026-12-05 23:56,wirecomp,wirecomp14,dc4a621,62733046,build,wirecomp14,,,0,build_ok,CTA nanosleep
