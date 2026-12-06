@@ -500,3 +500,9 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-06 00:10,wirecomp,LANE,BT-WIRE-1,CLOSED,-,-,,,0,closed,stop wirecomp GPU from this agent; peer wc15 left alone
 2026-12-06 00:10,waitdep,STATUS,overlap,REFUTED,COMM-1/2,killed,,,0,closed,profiler wire-bound 0.12ms margin; no new overlap lever
 2026-12-06 00:10,waitdep,STATUS,next,NONE,routing_neutral,hunt_owns_FUSE7D,,,0,idle,BT-FUSE-7D @3581183 hunt candidate; not duplicated; this agent stopping wire/overlap spend
+2026-12-06 00:25,wirecomp,wirecomp15,f369369,62733572,build,wirecomp15,,,0,build_ok,readyIdx+CTA+short
+2026-12-06 00:25,wirecomp,wirecomp15,f369369,62733578,g8:4096:32,wirecomp15,5.896,3.733,3,fail_numerics,CTA readyIdx lat~5.9ms ratio=0.501; err=quant floor
+2026-12-06 00:25,wirecomp,wirecomp15,f369369,62733579,g16:4096:32,wirecomp15,8.140,5.328,3,fail_numerics,lat~8.2ms ratio=0.501; err=quant floor
+2026-12-06 00:25,wirecomp,wirecomp12,1a7dbdc,62733553,g8:8192:32,wirecomp12,207.287,3.669,2,fail_numerics,S-sweep residual stable ~3.65%
+2026-12-06 00:25,wirecomp,wirecomp12,1a7dbdc,62733553,g8:16384:32,wirecomp12,289.015,3.680,2,fail_numerics,S-sweep residual stable
+2026-12-06 00:25,wirecomp,CLOSED,f369369,n/a,g8+g16,int8-short,,,0,no_gain,err≤0.25 impossible under rtol gate; quant floor~3.64%; also no speedup
