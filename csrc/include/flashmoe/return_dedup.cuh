@@ -78,11 +78,13 @@ namespace flashmoe::dedup {
     const size_t doneIdx = static_cast<size_t>(rn) * dd.epn + eNode;
 
     // NVSHMEM RMA only (nvshmem_ptr stores illegally faulted on Perlmutter+libfabric).
-    // Pair atomic_set with wait_until on the aggregator (CUDA atomics do not observe it).
+    // Done flag via putmem (not atomic_set): libfabric CPU-proxy often lacks device
+    // atomics across PEs; putmem+wait_until is the reliable pairing.
     if (!threadIdx.x) {
+      uint32_t one = 1U;
       nvshmem_putmem_nbi(gather, src, static_cast<size_t>(routed) * rowBytes, mirrorGlobalPe);
+      nvshmem_putmem_nbi(dd.retDone + doneIdx, &one, sizeof(uint32_t), mirrorGlobalPe);
       nvshmem_quiet();
-      nvshmem_uint32_atomic_set(dd.retDone + doneIdx, 1U, mirrorGlobalPe);
     }
     __syncthreads();
   }
@@ -139,9 +141,9 @@ namespace flashmoe::dedup {
       }
       for (int e = 0; e < dd.epn; ++e) {
         if (meta[e] == 0) continue;
-        nvshmem_uint32_atomic_set(dd.retDone + static_cast<size_t>(rn) * dd.epn + e,
-                                  0U, nvshmem_my_pe());
+        dd.retDone[static_cast<size_t>(rn) * dd.epn + e] = 0U;
       }
+      __threadfence_system();
     }
     __syncthreads();
 
