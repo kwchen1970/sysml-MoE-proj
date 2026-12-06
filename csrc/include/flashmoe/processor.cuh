@@ -420,9 +420,13 @@ namespace flashmoe::processor
           }
           else {
             fGET<TileGEMM1, cublasdx::identity>(workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
-            __shared__ int sPubRouted;
+            __shared__ int sPubTile;   // >=0 → publish this M-tile into gather
+            __shared__ int sPubLast;   // 1 → also set retDone
+            __shared__ int sPubRows;
             if (!threadIdx.x) {
-              sPubRouted = -1;
+              sPubTile = -1;
+              sPubLast = 0;
+              sPubRows = 0;
             }
             __syncthreads();
             if (!threadIdx.x) {
@@ -439,17 +443,16 @@ namespace flashmoe::processor
                   producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, 0) = producerBit;
                   tileSync.store(0, cuda::memory_order_relaxed);
                   if (dd.returnDedup) {
-                    // Do NOT touch metaRecv here: it lives on the home-lr mirror PE.
-                    // Cross-GPU nvshmem_ptr derefs of metaRecv illegally faulted on g8/g16.
-                    // task.M() is ceil(routed/bM)*bM from the dispatch signal — enough to
-                    // size the gather copy (clamped to roundEC in publishReturnSlab).
+                    // Per-M-tile gather publish. Do NOT remote-read metaRecv (g8 IMA).
                     const int homePeer = static_cast<int>(task.pe());
                     const int lex = static_cast<int>(task.localExpertIdx());
                     const uint32_t nM = task.M() / static_cast<uint32_t>(bMRet);
                     uint32_t* mCnt = dd.retMCnt + static_cast<size_t>(homePeer) * nLx + lex;
                     const uint32_t prev = atomicAdd(mCnt, 1U);
+                    sPubTile = static_cast<int>(mCoord);
+                    sPubRows = static_cast<int>(task.tileSize());
                     if (nM && prev + 1 == nM) {
-                      sPubRouted = static_cast<int>(task.M());
+                      sPubLast = 1;
                       atomicExch(mCnt, 0U);
                     }
                   } else {
@@ -474,9 +477,10 @@ namespace flashmoe::processor
               }
             }
             __syncthreads();
-            if (dd.returnDedup && sPubRouted >= 0) {
+            if (dd.returnDedup && sPubTile >= 0) {
               dedup::publishReturnSlab<threads>(dd, symHeap, static_cast<int>(task.pe()),
-                static_cast<int>(task.localExpertIdx()), epRank, nLx, H, static_cast<int>(roundEC), sPubRouted);
+                static_cast<int>(task.localExpertIdx()), epRank, nLx, H, static_cast<int>(roundEC),
+                sPubTile, sPubRows, bMRet, sPubLast != 0);
             }
           }
         }

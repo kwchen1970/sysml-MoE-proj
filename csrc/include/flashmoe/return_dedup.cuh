@@ -56,15 +56,18 @@ namespace flashmoe::dedup {
     packReturnMetaKernel<<<grid, tb, 0, stream>>>(tps, counts, slotRanks, dd, EC, roundEC);
   }
 
-  // Last GEMM1 M-tile for a remote home peer: copy staging → mirror gather, set per-expert done.
-  // `routedIn` is task.M() (bM-padded); clamped to roundEC. Never remote-reads metaRecv.
+  // Copy one GEMM1 M-tile into the mirror gather at row offset `mCoord * bM`.
+  // Signal retDone only when `signalDone` (last M-tile for this homePeer/expert).
+  // Never remote-reads metaRecv. Per-tile publish fixes multi-M residual err on g8
+  // (S1024 single-tile was already err=0; S4096+ two-tile bulk copy was not).
   template <int threads>
   __device__ __forceinline__
   void publishReturnSlab(const Params& dd, const Heap& symHeap, const int homePeer,
                          const int localExpertIdx, const int epRank, const int nLx,
-                         const int H, const int roundEC, const int routedIn) {
-    const int routed = routedIn < roundEC ? routedIn : roundEC;
-    if (!dd.returnDedup || routed <= 0 || !dd.retGather) return;
+                         const int H, const int roundEC, const int mCoord, const int tileSize,
+                         const int bM, const bool signalDone) {
+    const int nRows = tileSize < 0 ? 0 : tileSize;
+    if (!dd.returnDedup || nRows <= 0 || !dd.retGather) return;
     const int homeNode = homePeer / dd.nodeSize;
     if (homeNode == static_cast<int>(dd.myNode)) return;
     const int rn = srcSlot(homeNode, dd.myNode);
@@ -73,25 +76,26 @@ namespace flashmoe::dedup {
     const int mirrorGlobalPe = dd.peOfEp[mirrorEp];
     const int eNode = (epRank % dd.nodeSize) * nLx + localExpertIdx;
     const size_t rowBytes = static_cast<size_t>(H) * 2;
+    const int rowOff = mCoord * bM;
+    if (rowOff >= roundEC) return;
+    const int nCopy = (rowOff + nRows <= roundEC) ? nRows : (roundEC - rowOff);
+    if (nCopy <= 0) return;
     auto* src = symHeap.advance<1, 0>(homePeer, localExpertIdx);
     auto* gather = dd.retGather + (static_cast<size_t>(rn) * dd.epn + eNode) * roundEC * rowBytes;
     const size_t doneIdx = static_cast<size_t>(rn) * dd.epn + eNode;
+    const size_t byteOff = static_cast<size_t>(rowOff) * rowBytes;
 
-    // Same-node mirror: prefer nvshmem_ptr (NVLink). Cross-node metaRecv ptrs illegally
-    // faulted on Perlmutter+libfabric — but retGather/retDone are intra-node here.
-    // Done flag: never putmem from a stack/local `uint32_t one` (unsupported source);
-    // use nvshmem_uint32_p (by-value) paired with aggregator's wait_until.
-    void* remoteGather = nvshmem_ptr(gather, mirrorGlobalPe);
+    void* remoteGather = nvshmem_ptr(gather + byteOff, mirrorGlobalPe);
     void* remoteDone = nvshmem_ptr(dd.retDone + doneIdx, mirrorGlobalPe);
     if (remoteGather != nullptr) {
       auto* d = reinterpret_cast<uint4*>(remoteGather);
-      const auto* s = reinterpret_cast<const uint4*>(src);
+      const auto* s = reinterpret_cast<const uint4*>(src + byteOff);
       const int rowVecs = static_cast<int>(rowBytes / sizeof(uint4));
-      for (int r = 0; r < routed; ++r)
+      for (int r = 0; r < nCopy; ++r)
         for (int k = static_cast<int>(threadIdx.x); k < rowVecs; k += threads)
           d[static_cast<size_t>(r) * rowVecs + k] = s[static_cast<size_t>(r) * rowVecs + k];
       __syncthreads();
-      if (!threadIdx.x) {
+      if (!threadIdx.x && signalDone) {
         __threadfence_system();
         if (remoteDone != nullptr) {
           *static_cast<volatile uint32_t*>(remoteDone) = 1U;
@@ -103,8 +107,11 @@ namespace flashmoe::dedup {
       }
       __syncthreads();
     } else if (!threadIdx.x) {
-      nvshmem_putmem_nbi(gather, src, static_cast<size_t>(routed) * rowBytes, mirrorGlobalPe);
-      nvshmem_uint32_p(dd.retDone + doneIdx, 1U, mirrorGlobalPe);
+      nvshmem_putmem_nbi(gather + byteOff, src + byteOff,
+                         static_cast<size_t>(nCopy) * rowBytes, mirrorGlobalPe);
+      if (signalDone) {
+        nvshmem_uint32_p(dd.retDone + doneIdx, 1U, mirrorGlobalPe);
+      }
       nvshmem_quiet();
     }
     __syncthreads();
