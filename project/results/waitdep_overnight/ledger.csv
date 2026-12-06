@@ -122,3 +122,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:35,wirecomp,wirecomp8,2425f59,62723652,g8:4096:32,wirecomp8,161.397,61.285,2,fail_numerics,in-place+quiet ratio=0.501; later reps WIRE_FAIL/SEGV
 2026-12-05 20:35,wirecomp,wirecomp8,2425f59,62723654,g16:4096:32,wirecomp8,,,0,segfault,all ranks SEGV on quiet path
 2026-12-05 20:50,wirecomp,oop_sig,b24014a,62725102,build,wirecomp_oop_sig,,,0,building,GPU shared build OOP+blocking-putmem
+2026-12-05 20:55,wirecomp,wirecomp8,2226d7a,62724099/100,g8/g16,wirecomp8,,,0,segv,OOP+quiet SEGV all ranks
+2026-12-05 21:00,wirecomp,wirecomp8b,b24014a,62725406,g8:4096/8192,wirecomp8b,,,0,segv,OOP+blocking putmem+signal_op SEGV
+2026-12-05 21:05,wirecomp,wirecomp8c,8cc3c61,62725966,build,wirecomp8c,,,0,building,OOP+fused putmem_signal+trailer shared_gpu
+2026-12-05 21:05,wirecomp,cert,sshproxy,NOTE,all,,,0,cert_until,Dec 6 17:18 America/New_York
