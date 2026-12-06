@@ -77,3 +77,19 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 19:55,wirecomp,wirecomp5r,23ec00d,62721764,g8:4096/8192/16384:32,vs_dedupf5e32,,,0,submitted,authenticity vs DEDUPF5E32 keep REPS=6
 2026-12-05 19:55,wirecomp,wirecomp5r,23ec00d,62721766,g16:4096:32,vs_dedupf5e32,,,0,submitted,authenticity vs DEDUPF5E32 keep REPS=5
 2026-12-05 19:55,wirecomp,wirecomp5r,23ec00d,62721767,g8:4096/16384:32,wirecomp5r,,,0,submitted,fuse5 confirm re-run REPS=5
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721767,g8:4096:32,fuse5,2.996,0.000,5,ok,fuse5 confirm re-run
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721767,g8:4096:32,wirecomp5r,2.643,0.000,5,win,confirm 1.134x vs fuse5 err=0
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721767,g8:16384:32,fuse5,12.254,0.000,5,ok,
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721767,g8:16384:32,wirecomp5r,10.152,0.000,5,win,confirm 1.207x vs fuse5 err=0
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:4096:32,dedupf5e32,2.765,0.000,6,ok,authenticity keep
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:4096:32,wirecomp5r,2.750,0.000,6,flat,1.005x vs dedupf5e32
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:8192:32,dedupf5e32,5.164,0.000,6,ok,
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:8192:32,wirecomp5r,5.261,0.000,6,flat,0.982x vs dedupf5e32
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:16384:32,dedupf5e32,10.688,0.000,6,ok,
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:16384:32,wirecomp5r,10.535,0.000,6,flat,1.015x vs dedupf5e32
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721766,g16:4096:32,dedupf5e32,4.750,0.000,5,ok,
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721766,g16:4096:32,wirecomp5r,4.625,0.000,5,ok,1.027x vs dedupf5e32
+2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721985,g8:4096:32,fuse5,3.064,0.000,3,ok,OOP both-hops
+2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721985,g8:4096:32,wirecomp6,195.628,64.517,3,fail_numerics,OOP dispatch still ~63% err
+2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,fuse5,5.058,0.000,3,ok,
+2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,wirecomp6,232.388,86.389,3,fail_numerics,OOP dispatch still ~86% err
