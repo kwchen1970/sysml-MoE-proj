@@ -8,7 +8,8 @@
 // Mode 2 = Phase A + Phase B gathered-A (pair peer slabs into one M-tile; weights stream once).
 namespace flashmoe::fuse8 {
   // Subscriber sweep iterations to wait before flushing a partially-ready expert.
-  constexpr uint32_t STALL_LIMIT = 48u;
+  // Keep small: defer only long enough for same-expert peers to land together.
+  constexpr uint32_t STALL_LIMIT = 16u;
 
   // isPeerRemote encoding for gathered GEMM0 tiles (NVLINK_ONLY only).
   constexpr uint8_t GATHERED = 2;

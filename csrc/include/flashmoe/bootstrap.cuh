@@ -419,13 +419,20 @@ namespace flashmoe {
       if (mode > 0 && args.topo == Topology::NVLINK_ONLY && args.epWorld > 1 && args.epWorld <= 4) {
         f8p.mode = static_cast<uint16_t>(mode > 2 ? 2 : mode);
         f8p.enabled = 1;
+        const auto nLx = args.numLocalExperts;
+        CHECK_CUDA(cudaMallocAsync(&f8p.readyMask, sizeof(uint32_t) * nLx, stream));
+        CHECK_CUDA(cudaMallocAsync(&f8p.flushState, sizeof(uint32_t) * nLx, stream));
+        CHECK_CUDA(cudaMallocAsync(&f8p.stallCount, sizeof(uint32_t) * nLx, stream));
+        CHECK_CUDA(cudaMemsetAsync(f8p.readyMask, 0, sizeof(uint32_t) * nLx, stream));
+        CHECK_CUDA(cudaMemsetAsync(f8p.flushState, 0, sizeof(uint32_t) * nLx, stream));
+        CHECK_CUDA(cudaMemsetAsync(f8p.stallCount, 0, sizeof(uint32_t) * nLx, stream));
         if (f8p.mode >= 2) {
-          const size_t aElems = static_cast<size_t>(args.numLocalExperts) * 2u * roundEC * args.tokenDim;
-          const size_t cElems = static_cast<size_t>(args.numLocalExperts) * 2u * roundEC * args.ffnIntermediateSize;
+          const size_t aElems = static_cast<size_t>(nLx) * 2u * roundEC * args.tokenDim;
+          const size_t cElems = static_cast<size_t>(nLx) * 2u * roundEC * args.ffnIntermediateSize;
           CHECK_CUDA(cudaMallocAsync(&f8p.gatherA, aElems * args.elementBytes, stream));
           CHECK_CUDA(cudaMallocAsync(&f8p.gatherC, cElems * args.elementBytes, stream));
-          CHECK_CUDA(cudaMallocAsync(&f8p.pairM0, sizeof(uint16_t) * args.numLocalExperts, stream));
-          CHECK_CUDA(cudaMemsetAsync(f8p.pairM0, 0, sizeof(uint16_t) * args.numLocalExperts, stream));
+          CHECK_CUDA(cudaMallocAsync(&f8p.pairM0, sizeof(uint16_t) * nLx, stream));
+          CHECK_CUDA(cudaMemsetAsync(f8p.pairM0, 0, sizeof(uint16_t) * nLx, stream));
         }
       }
     }
@@ -586,6 +593,9 @@ namespace flashmoe {
       nvshmem_free(ctx.dd.sig);
     }
     if (ctx.f8.enabled) {
+      CHECK_CUDA(cudaFreeAsync(ctx.f8.readyMask, stream));
+      CHECK_CUDA(cudaFreeAsync(ctx.f8.flushState, stream));
+      CHECK_CUDA(cudaFreeAsync(ctx.f8.stallCount, stream));
       CHECK_CUDA(cudaFreeAsync(ctx.f8.gatherA, stream));
       CHECK_CUDA(cudaFreeAsync(ctx.f8.gatherC, stream));
       CHECK_CUDA(cudaFreeAsync(ctx.f8.pairM0, stream));
