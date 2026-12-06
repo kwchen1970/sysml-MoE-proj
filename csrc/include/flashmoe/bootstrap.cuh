@@ -420,8 +420,10 @@ namespace flashmoe {
         f8p.mode = static_cast<uint16_t>(mode > 2 ? 2 : mode);
         f8p.enabled = 1;
         if (f8p.mode >= 2) {
-          const size_t aElems = static_cast<size_t>(args.numLocalExperts) * 2u * roundEC * args.tokenDim;
-          const size_t cElems = static_cast<size_t>(args.numLocalExperts) * 2u * roundEC * args.ffnIntermediateSize;
+          const size_t aElems = static_cast<size_t>(args.numLocalExperts) * static_cast<size_t>(fuse8::MAX_PAIRS) *
+            2u * roundEC * args.tokenDim;
+          const size_t cElems = static_cast<size_t>(args.numLocalExperts) * static_cast<size_t>(fuse8::MAX_PAIRS) *
+            2u * roundEC * args.ffnIntermediateSize;
           CHECK_CUDA(cudaMallocAsync(&f8p.gatherA, aElems * args.elementBytes, stream));
           CHECK_CUDA(cudaMallocAsync(&f8p.gatherC, cElems * args.elementBytes, stream));
           CHECK_CUDA(cudaMallocAsync(&f8p.pairM0, sizeof(uint16_t) * args.numLocalExperts, stream));

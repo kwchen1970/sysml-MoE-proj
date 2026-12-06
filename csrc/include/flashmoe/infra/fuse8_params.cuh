@@ -12,10 +12,15 @@ namespace flashmoe::fuse8 {
 
   // isPeerRemote encoding for gathered GEMM0 tiles (NVLINK_ONLY only).
   constexpr uint8_t GATHERED = 2;
+  // World <= 4, so at most two concurrent pairs per local expert.
+  // Each pair owns its own A/C slab. M0 is packed in the GEMM0 task
+  // (Ingredients::M high 16 bits) because one pairM0[nLx] slot cannot
+  // describe two in-flight pairs.
+  constexpr int MAX_PAIRS = 2;
 
   struct Params {
-    cuda::std::byte* gatherA = nullptr;   // [nLx, 2 * roundEC, H]
-    cuda::std::byte* gatherC = nullptr;   // [nLx, 2 * roundEC, I]
+    cuda::std::byte* gatherA = nullptr;   // [nLx, MAX_PAIRS, 2 * roundEC, H]
+    cuda::std::byte* gatherC = nullptr;   // [nLx, MAX_PAIRS, 2 * roundEC, I]
     uint32_t* readyMask = nullptr;        // [nLx] bit i => peer i arrived (device, OS-visible)
     uint32_t* flushState = nullptr;       // [nLx] 0=waiting, 1=flushed
     uint32_t* stallCount = nullptr;       // [nLx]

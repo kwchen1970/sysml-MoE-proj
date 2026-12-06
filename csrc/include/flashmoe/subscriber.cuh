@@ -240,27 +240,36 @@ namespace flashmoe::subscriber
   }
 
   /// Phase B: gather two peer A slabs into one M-tile; weights stream once through GEMM0.
+  /// Returns false (caller enqueues each peer alone) when the pair does not fit.
   template <int subscriberCount, int bM, typename Element>
   __device__ __forceinline__
-  void enqueueGatheredPair(const Args& args, const Heap& symHeap,
+  bool enqueueGatheredPair(const Args& args, const Heap& symHeap,
                            const int peer0, const int peer1, const int myLocalExIdx,
                            const unsigned tokens0, const unsigned tokens1,
-                           const uint laneId, uint& ltQHead) {
+                           const int pairSlot, const uint laneId, uint& ltQHead) {
     const auto lXI = args.lX[myLocalExIdx];
     const auto p0 = args.pL[peer0];
     const auto p1 = args.pL[peer1];
     const auto M0 = cute::ceil_div(tokens0, bM) * bM;
     const auto M1 = cute::ceil_div(tokens1, bM) * bM;
     const auto M = M0 + M1;
+    // Ingredients::M is 32-bit; high half carries this pair's M0 so two pairs
+    // of the same expert do not share one pairM0 slot.
+    if (pairSlot < 0 || pairSlot >= fuse8::MAX_PAIRS || M0 >= 65536u || M >= 65536u ||
+        args.f8.gatherA == nullptr) {
+      return false;
+    }
     const auto* pkt0 = symHeap.advance<0, 1>(peer0, myLocalExIdx);
     const auto* pkt1 = symHeap.advance<0, 1>(peer1, myLocalExIdx);
     // Row bytes = elementBytes * tokenDim (Heap token stride).
     const size_t rowBytesA = symHeap.advanceOffset<0, 1>(0, 0, 1) - symHeap.advanceOffset<0, 1>(0, 0, 0);
-    const size_t expertABytes = static_cast<size_t>(2u) * args.roundEC * rowBytesA;
-    const size_t expertCBytes = static_cast<size_t>(2u) * args.roundEC *
+    const size_t pairABytes = static_cast<size_t>(2u) * args.roundEC * rowBytesA;
+    const size_t pairCBytes = static_cast<size_t>(2u) * args.roundEC *
       (static_cast<size_t>(sizeof(Element)) * args.I);
-    auto* gA = args.f8.gatherA + static_cast<size_t>(myLocalExIdx) * expertABytes;
-    auto* gC = args.f8.gatherC + static_cast<size_t>(myLocalExIdx) * expertCBytes;
+    const size_t slot = static_cast<size_t>(myLocalExIdx) * static_cast<size_t>(fuse8::MAX_PAIRS) +
+      static_cast<size_t>(pairSlot);
+    auto* gA = args.f8.gatherA + slot * pairABytes;
+    auto* gC = args.f8.gatherC + slot * pairCBytes;
     const unsigned nEl = static_cast<unsigned>(rowBytesA / sizeof(Element));
     // Warp-striped copy of A rows into contiguous gather buffer (pad rows left untouched).
     for (unsigned r = laneId; r < tokens0; r += WARP_SIZE) {
@@ -274,10 +283,6 @@ namespace flashmoe::subscriber
         reinterpret_cast<const cuda::std::byte*>(pkt1) + static_cast<size_t>(r) * rowBytesA);
       auto* dst = reinterpret_cast<Element*>(gA + (static_cast<size_t>(M0) + r) * rowBytesA);
       for (unsigned c = 0; c < nEl; ++c) dst[c] = src[c];
-    }
-    __syncwarp();
-    if (laneId == 0 && args.f8.pairM0 != nullptr) {
-      args.f8.pairM0[myLocalExIdx] = static_cast<uint16_t>(M0);
     }
     __syncwarp();
 
@@ -306,7 +311,7 @@ namespace flashmoe::subscriber
       ingredients.expertIdx = lXI.expertIndex;
       ingredients.taskType = TaskType::GEMM0;
       ingredients.peerIdx = pLI.pe;
-      ingredients.M = M;
+      ingredients.M = (static_cast<unsigned>(M0) << 16) | static_cast<unsigned>(M);
       ingredients.stash = static_cast<uint16_t>(peer);
       ingredients.isPeerRemote = fuse8::GATHERED;
       ingredients.tileSize = bM;
@@ -322,6 +327,7 @@ namespace flashmoe::subscriber
       cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
       cuda::std::ignore = tqh.fetch_add(fS, cuda::memory_order_release);
     }
+    return true;
   }
 
   template <
@@ -533,13 +539,21 @@ namespace flashmoe::subscriber
           const bool doGather = args.f8.mode >= 2 && args.E >= 128 && args.f8.gatherA != nullptr
             && nTokPeers >= 2;
           if (doGather) {
-            // Pair (0,1), (2,3), ...; leftover solo.
+            // Pair (0,1), (2,3), ... into distinct gather slabs; leftover solo.
             int i = 0;
+            int slot = 0;
             while (i + 1 < nTokPeers) {
-              enqueueGatheredPair<subscriberCount, bM, Element>(
+              const bool gathered = enqueueGatheredPair<subscriberCount, bM, Element>(
                 args, symHeap, peersWithTok[i], peersWithTok[i + 1], e,
-                tok[i], tok[i + 1], laneId, ltQHead);
+                tok[i], tok[i + 1], slot, laneId, ltQHead);
+              if (!gathered) {
+                enqueuePeerP2P<subscriberCount, bM, Element>(
+                  args, symHeap, peersWithTok[i], e, tok[i], laneId, ltQHead);
+                enqueuePeerP2P<subscriberCount, bM, Element>(
+                  args, symHeap, peersWithTok[i + 1], e, tok[i + 1], laneId, ltQHead);
+              }
               i += 2;
+              ++slot;
             }
             if (i < nTokPeers) {
               enqueuePeerP2P<subscriberCount, bM, Element>(
