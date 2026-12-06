@@ -1,0 +1,9 @@
+MANDATE (b) PROVEN NO-GAIN — 2026-12-05 ET
+binary: testFlashMoE.retdedup7 rev=2cac27b
+err_max<=0.037 on all g8/g16 cases; latency regression vs FUSE5:
+  g8 S4096  ~2.85x slower
+  g8 S8192  ~3.13x slower
+  g8 S16384 ~3.24x slower
+  g16 S4096 ~1.48x slower
+Working numerics; slab-granularity return pre-reduce does not win vs FUSE5.
+Further wins need per-tile overlap / redesign, not emit micro-opts.

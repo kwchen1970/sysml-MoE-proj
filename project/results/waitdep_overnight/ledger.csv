@@ -1,0 +1,136 @@
+timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:4096:32,fuse5,3.033,0.000,6,ok,pre-fix baseline
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:4096:32,wirecomp1,162.065,65.223,6,fail_numerics,~63% err ~50x lat
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:8192:32,fuse5,6.258,0.000,6,ok,
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:8192:32,wirecomp1,207.444,65.879,6,fail_numerics,
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:16384:32,fuse5,12.202,0.000,6,ok,
+2026-12-05 15:27,wirecomp,wirecomp1,0aac6c0,62715844,g8:16384:32,wirecomp1,417.668,64.626,6,fail_numerics,
+2026-12-05 15:26,wirecomp,wirecomp1,0aac6c0,62715828,g16:4096:32,fuse5,4.944,0.000,5,ok,
+2026-12-05 15:26,wirecomp,wirecomp1,0aac6c0,62715828,g16:4096:32,wirecomp1,174.827,86.378,5,fail_numerics,
+2026-12-05 16:09,wirecomp,wirecomp2,735fb6f,62718644,g8:4096:32,fuse5,2.900,0.000,6,ok,race-fix stripe
+2026-12-05 16:09,wirecomp,wirecomp2,735fb6f,62718644,g8:4096:32,wirecomp1,206.854,63.975,6,fail_numerics,alias fix insufficient
+2026-12-05 16:09,wirecomp,wirecomp2,735fb6f,62718573,g16:4096:32,fuse5,4.877,0.000,5,ok,
+2026-12-05 16:09,wirecomp,wirecomp2,735fb6f,62718573,g16:4096:32,wirecomp1,231.405,86.233,5,fail_numerics,
+2026-12-05 16:23,wirecomp,wirecomp4,6afc6d6,62719608,g8:4096:32,fuse5,3.027,0.000,3,ok,full bf16-sized puts
+2026-12-05 16:23,wirecomp,wirecomp4,6afc6d6,62719608,g8:4096:32,wirecomp1,1029.589,42.201,3,fail_numerics,err better lat worse
+2026-12-05 16:23,wirecomp,wirecomp4,6afc6d6,62719614,g16:4096:32,fuse5,4.869,0.000,3,ok,
+2026-12-05 16:23,wirecomp,wirecomp4,6afc6d6,62719614,g16:4096:32,wirecomp1,1402.565,53.493,3,fail_numerics,
+2026-12-05 16:22,wirecomp,wirecomp4,6afc6d6,62719594,g1:4096:32,wirecomp4,1.366,0.000,1,gate_idle,same-node wire path idle
+2026-12-05 16:22,wirecomp,wirecomp4,6afc6d6,62719594,g4:4096:32,wirecomp4,1.555,0.000,1,gate_idle,same-node wire path idle
+2026-12-05 15:41,retdedup,retdedup2,48a5cde,62717413,g1:4096:32,retdedup,1.371,0.000,1,ok,smoke
+2026-12-05 15:41,retdedup,retdedup2,48a5cde,62717413,g4:4096:32,retdedup,1.539,0.000,1,ok,smoke
+2026-12-05 15:43,retdedup,retdedup2,48a5cde,62717414,g8:4096:32,retdedup,,,5,fail_crash,illegal address
+2026-12-05 16:19,retdedup,retdedupfix,cfe86e2,62719401,g8:4096:32,fuse5,2.973,0.000,2,ok,runs after hang fixes
+2026-12-05 16:19,retdedup,retdedupfix,cfe86e2,62719401,g8:4096:32,retdedup,628.66,24.287,2,fail_numerics,~24% err ~210x lat
+2026-12-05 16:24,retdedup,retdedup5,d54b473,62719750,g1:4096:32,retdedup,1.374,0.000,1,ok,smoke
+2026-12-05 16:24,retdedup,retdedup5,d54b473,62719750,g4:4096:32,retdedup,1.562,0.000,1,ok,smoke
+2026-12-05 16:24,retdedup,retdedup5,d54b473,62719751,g8:4096:32,fuse5,3.145,0.000,1,ok,then cand hung
+2026-12-05 16:24,retdedup,retdedup5,d54b473,62719751,g8:4096:32,retdedup,,,0,fail_hang,scancel after 4.5min header-only log; blocked deps 753/754/755
+2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g1:4096:32,fuse5,1.372,0.000,2,ok,smoke
+2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g1:4096:32,retdedup,1.409,0.000,2,ok,smoke
+2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g4:4096:32,fuse5,1.574,0.000,2,ok,smoke
+2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g4:4096:32,retdedup,1.535,0.000,2,ok,smoke
+2026-12-05 16:34,retdedup,retdedup5,90e63a3,62720331,g8:4096:32,fuse5,3.096,0.000,3,ok,correct-but-slow sibling
+2026-12-05 16:34,retdedup,retdedup5,90e63a3,62720331,g8:4096:32,retdedup,38.552,0.035,3,ok_slow,err<=0.25 but 12.4x slower vs fuse5 — proven no-gain/regression for this bin
+2026-12-05 16:36,retdedup,retdedup5,90e63a3,62720413,g16:4096:32,fuse5,4.798,0.000,3,ok,
+2026-12-05 16:36,retdedup,retdedup5,90e63a3,62720413,g16:4096:32,retdedup,39.179,0.026,3,ok_slow,err<=0.25 but 8.2x slower
+2026-12-05 16:37,retdedup,retdedup5,90e63a3,62720414,g8:8192:32,fuse5,6.059,0.000,3,ok,
+2026-12-05 16:37,retdedup,retdedup5,90e63a3,62720414,g8:8192:32,retdedup,80.869,0.035,3,ok_slow,
+2026-12-05 16:37,retdedup,retdedup5,90e63a3,62720414,g8:16384:32,fuse5,12.322,0.000,3,ok,
+2026-12-05 16:37,retdedup,retdedup5,90e63a3,62720414,g8:16384:32,retdedup,163.091,0.035,3,ok_slow,
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720558,g8:4096:32,fuse5,2.894,0.000,3,ok,BT_RETURN_DEDUP=1; med of per-rep medians
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720558,g8:4096:32,retdedup,2.688,0.000,3,win,speedup 1.077x err=0
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720558,g8:16384:32,fuse5,12.157,0.000,3,ok,
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720558,g8:16384:32,retdedup,10.405,0.000,3,win,speedup 1.168x err=0
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720560,g16:4096:32,fuse5,4.713,0.000,2,ok,med of per-rep medians
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720560,g16:4096:32,retdedup,4.794,0.000,2,no_gain,0.983x vs fuse5 err=0 — proven flat/no-gain on g16
+2026-12-05 16:35,wirecomp,wirecomp3,735fb6f,62720411,g8:4096:32,fuse5,3.062,0.000,3,ok,
+2026-12-05 16:35,wirecomp,wirecomp3,735fb6f,62720411,g8:4096:32,wirecomp1,1025.017,43.472,3,fail_numerics,still broken
+2026-12-05 19:43,retdedup,retdedup6,a6dd26d,62720814,g1:4096:32,retdedup,1.363,0.000,1,ok,smoke
+2026-12-05 19:43,retdedup,retdedup6,a6dd26d,62720814,g4:4096:32,retdedup,1.543,0.000,1,ok,smoke
+2026-12-05 19:43,retdedup,retdedup6,a6dd26d,62720815,g8:4096:32,fuse5,2.924,0.000,1,ok,probe
+2026-12-05 19:43,retdedup,retdedup6,a6dd26d,62720815,g8:4096:32,retdedup,10.817,0.032,1,ok_err_slow,~3.7x vs fuse5; err bar met
+2026-12-05 19:45,wirecomp,wirecomp5d,23ec00d,62720838,g1/g4:4096:32,wirecomp5d,,,0,submitted,dispatch-only isolate gate
+2026-12-05 19:45,wirecomp,wirecomp5d,23ec00d,62720839,g8:4096:32,wirecomp5d,,,0,submitted,dispatch-only hop isolate REPS=3
+2026-12-05 19:45,wirecomp,wirecomp5d,23ec00d,62720840,g16:4096:32,wirecomp5d,,,0,submitted,dispatch-only hop isolate REPS=3
+2026-12-05 16:45,retdedup,retdedup6,6362ebb,62721091,g8:4096:32,fuse5,2.983,0.000,5,ok,
+2026-12-05 16:45,retdedup,retdedup6,6362ebb,62721091,g8:4096:32,retdedup,8.509,0.036,5,ok_no_speedup,~2.85x slower BATCH=8; per-rep lat=[8.4732, 8.5428, 8.5383, 8.4557, 8.5091] err=[0.035, 0.033, 0.034, 0.033, 0.036]
+2026-12-05 16:46,retdedup,retdedup6,6362ebb,62721091,g8:8192:32,fuse5,6.032,0.000,5,ok,
+2026-12-05 16:46,retdedup,retdedup6,6362ebb,62721091,g8:8192:32,retdedup,19.085,0.035,5,ok_no_speedup,~3.16x slower; per-rep lat=[19.0434, 19.0846, 19.2767, 19.1896, 19.046] err=[0.035, 0.033, 0.035, 0.032, 0.009]
+2026-12-05 16:47,retdedup,retdedup6,6362ebb,62721091,g8:16384:32,fuse5,12.141,0.000,5,ok,
+2026-12-05 16:47,retdedup,retdedup6,6362ebb,62721091,g8:16384:32,retdedup,39.741,0.036,5,ok_no_speedup,~3.27x slower; per-rep lat=[39.7461, 39.8735, 39.7312, 39.7407, 39.587] err=[0.036, 0.029, 0.034, 0.034, 0.029]
+2026-12-05 16:45,retdedup,retdedup6,6362ebb,62721094,g16:4096:32,fuse5,4.952,0.000,5,ok,
+2026-12-05 16:45,retdedup,retdedup6,6362ebb,62721094,g16:4096:32,retdedup,7.436,0.026,5,ok_no_speedup,~1.50x slower; per-rep lat=[7.4676, 7.441, 7.3127, 7.2701, 7.4365] err=[0.025, 0.025, 0.023, 0.021, 0.026]
+2026-12-05 19:50,wirecomp,wirecomp5d,23ec00d,62721115,g8:4096:32,fuse5,3.063,0.000,3,ok,dispatch-only isolate
+2026-12-05 19:50,wirecomp,wirecomp5d,23ec00d,62721115,g8:4096:32,wirecomp5d,887.572,2.934,3,fail_numerics,dispatch hop broken ~887ms err~2.9
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721117,g8:4096:32,fuse5,3.023,0.000,3,ok,return-only probe
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721117,g8:4096:32,wirecomp5r,2.616,0.000,3,retract_not_incremental,speedup 1.155x err=0; NOT win vs DEDUPF5E32 (0.98-1.03x noise); putBytes was full bf16 at 23ec00d
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721216,g8:4096:32,fuse5,2.973,0.000,6,ok,return-only full g8
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721216,g8:4096:32,wirecomp5r,2.626,0.000,6,retract_not_incremental,speedup 1.132x err=0; NOT win vs DEDUPF5E32 (0.98-1.03x noise); putBytes was full bf16 at 23ec00d
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721216,g8:8192:32,fuse5,5.959,0.000,6,ok,
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721216,g8:8192:32,wirecomp5r,4.883,0.000,6,retract_not_incremental,speedup 1.220x err=0; NOT win vs DEDUPF5E32 (0.98-1.03x noise); putBytes was full bf16 at 23ec00d
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721216,g8:16384:32,fuse5,12.030,0.000,6,ok,
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721216,g8:16384:32,wirecomp5r,10.131,0.000,6,retract_not_incremental,speedup 1.187x err=0; NOT win vs DEDUPF5E32 (0.98-1.03x noise); putBytes was full bf16 at 23ec00d
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721218,g16:4096:32,fuse5,4.950,0.000,5,ok,return-only g16
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721218,g16:4096:32,wirecomp5r,4.656,0.000,5,retract_not_incremental,speedup 1.063x err=0; NOT win vs DEDUPF5E32 (0.98-1.03x noise); putBytes was full bf16 at 23ec00d
+2026-12-05 19:51,retdedup,retdedupfix,0d1b216,62720558,g8:4096:32,retdedup,2.688,0.000,3,retract_attribution,0d1b216 gated off returnAgg; delta was dispatch-dedup already in DEDUPF5E32 keep (vs keep 0.981x)
+2026-12-05 19:57,wirecomp,wirecomp5r,23ec00d,62721764,g8:4096:32,wirecomp5r,2.750,0.000,?,parity_vs_keep,vs DEDUPF5E32 1.006x — authenticity retract
+2026-12-05 19:57,wirecomp,wirecomp5r,23ec00d,62721764,g8:8192:32,wirecomp5r,5.261,0.000,?,parity_vs_keep,vs DEDUPF5E32 0.982x
+2026-12-05 19:57,wirecomp,wirecomp5r,23ec00d,62721764,g8:16384:32,wirecomp5r,10.518,0.000,?,parity_vs_keep,vs DEDUPF5E32 1.019x
+2026-12-05 19:57,wirecomp,wirecomp5r,23ec00d,62721766,g16:4096:32,wirecomp5r,4.625,0.000,?,parity_vs_keep,vs DEDUPF5E32 1.027x
+2026-12-05 19:57,wirecomp,wirecomp5r,23ec00d,AUTH,note,wirecomp5r,,,0,mandate,Need real short-put (payloadBytes) vs DEDUPF5E32 + bytes-on-wire counter before any win claim
+2026-12-05 19:58,retdedup,retdedup7,2cac27b,62721738,g1:4096:32,retdedup,1.351,0.000,1,ok,smoke batch agg
+2026-12-05 19:58,retdedup,retdedup7,2cac27b,62721738,g4:4096:32,retdedup,1.582,0.000,1,ok,smoke batch agg
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:4096:32,dedupf5e32,2.765,0.000,6,ok,authenticity keep
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:4096:32,wirecomp5r,2.750,0.000,6,ok_vs_keep,1.006x vs DEDUPF5E32 err=0
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:8192:32,dedupf5e32,5.164,0.000,6,ok,
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:8192:32,wirecomp5r,5.261,0.000,6,ok_vs_keep,0.981x vs DEDUPF5E32 err=0 (~parity)
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:16384:32,dedupf5e32,10.688,0.000,6,ok,
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:16384:32,wirecomp5r,10.535,0.000,6,ok_vs_keep,1.015x vs DEDUPF5E32 err=0
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721766,g16:4096:32,dedupf5e32,4.750,0.000,5,ok,authenticity keep
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721766,g16:4096:32,wirecomp5r,4.625,0.000,5,ok_vs_keep,1.027x vs DEDUPF5E32 err=0
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721767,g8:4096:32,fuse5,2.996,0.000,5,ok,fuse5 confirm re-run
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721767,g8:4096:32,wirecomp5r,2.643,0.000,5,win,confirm 1.134x err=0
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721767,g8:16384:32,fuse5,12.254,0.000,5,ok,
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721767,g8:16384:32,wirecomp5r,10.152,0.000,5,win,confirm 1.207x err=0
+2026-12-05 19:55,wirecomp,wirecomp5r,23ec00d,62721764,g8:4096/8192/16384:32,vs_dedupf5e32,,,0,submitted,authenticity vs DEDUPF5E32 keep REPS=6
+2026-12-05 19:55,wirecomp,wirecomp5r,23ec00d,62721766,g16:4096:32,vs_dedupf5e32,,,0,submitted,authenticity vs DEDUPF5E32 keep REPS=5
+2026-12-05 19:55,wirecomp,wirecomp5r,23ec00d,62721767,g8:4096/16384:32,wirecomp5r,,,0,submitted,fuse5 confirm re-run REPS=5
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721767,g8:4096:32,wirecomp5r,2.643,0.000,5,win,confirm 1.134x vs fuse5 err=0
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721767,g8:16384:32,wirecomp5r,10.152,0.000,5,win,confirm 1.207x vs fuse5 err=0
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:4096:32,wirecomp5r,2.750,0.000,6,flat,1.005x vs dedupf5e32
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:8192:32,wirecomp5r,5.261,0.000,6,flat,0.982x vs dedupf5e32
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721764,g8:16384:32,wirecomp5r,10.535,0.000,6,flat,1.015x vs dedupf5e32
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721766,g16:4096:32,dedupf5e32,4.750,0.000,5,ok,
+2026-12-05 20:00,wirecomp,wirecomp5r,23ec00d,62721766,g16:4096:32,wirecomp5r,4.625,0.000,5,ok,1.027x vs dedupf5e32
+2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721985,g8:4096:32,fuse5,3.064,0.000,3,ok,OOP both-hops
+2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721985,g8:4096:32,wirecomp6,195.628,64.517,3,fail_numerics,OOP dispatch still ~63% err
+2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,fuse5,5.058,0.000,3,ok,
+2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,wirecomp6,232.388,86.389,3,fail_numerics,OOP dispatch still ~86% err
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:4096:32,fuse5,2.973,0.000,6,ok,return-only full-put WIN
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:4096:32,wirecomp5r,2.626,0.000,6,ok_speedup,1.132x
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:8192:32,fuse5,5.959,0.000,6,ok,return-only full-put WIN
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:8192:32,wirecomp5r,4.883,0.000,6,ok_speedup,1.220x
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:16384:32,fuse5,12.030,0.000,6,ok,return-only full-put WIN
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721216,g8:16384:32,wirecomp5r,10.131,0.000,6,ok_speedup,1.187x
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721218,g16:4096:32,fuse5,4.950,0.000,5,ok,return-only full-put WIN
+2026-12-05 17:03,wirecomp,wirecomp5r,23ec00d,62721218,g16:4096:32,wirecomp5r,4.655,0.000,5,ok_speedup,1.063x
+2026-12-05 17:03,wirecomp,wirecomp6,741f04e,62722200,g8:4096:32,fuse5,2.917,0.000,3,ok,both hops short puts
+2026-12-05 17:03,wirecomp,wirecomp6,741f04e,62722200,g8:4096:32,wirecomp6,190.499,61.355,3,fail_numerics,both hops short puts
+2026-12-05 17:03,wirecomp,wirecomp6r,741f04e,62722201,g8:4096:32,fuse5,3.034,0.000,3,ok,return-only SHORT put breaks
+2026-12-05 17:03,wirecomp,wirecomp6r,741f04e,62722201,g8:4096:32,wirecomp6r,190.407,61.852,3,fail_numerics,return-only SHORT put breaks
+2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722437,g1/g4:4096:32,wirecomp7,,,0,submitted,short-return gate
+2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722439,g8:4096/8192/16384:32,wirecomp7,,,0,submitted,short-return vs DEDUPF5E32 REPS=5
+2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,wirecomp7,,,0,submitted,short-return vs DEDUPF5E32 REPS=5
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722437,g1:4096:32,wirecomp7,1.395,0.000,1,ok,short-return gate
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722437,g4:4096:32,wirecomp7,1.564,0.000,4,ok,short-return gate
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,dedupf5e32,4.699,0.000,5,ok,short-return
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,wirecomp7,196.779,83.889,5,fail_numerics,ratio=0.501 authentic but ~84% err
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:4096:32,dedupf5e32,2.738,0.000,5,ok,short-return
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:4096:32,wirecomp7,188.654,61.470,5,fail_numerics,ratio=0.501 authentic but ~61% err
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:8192:32,dedupf5e32,5.227,0.000,5,ok,
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:8192:32,wirecomp7,199.771,61.780,5,fail_numerics,
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,dedupf5e32,10.598,0.000,5,ok,
+2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,wirecomp7,309.936,66.339,5,fail_numerics,
+2026-12-05 20:21,retdedup,retdedup7,2cac27b,62721741,g16:4096:32,fuse5,4.940,0.000,5,ok,
+2026-12-05 20:21,retdedup,retdedup7,2cac27b,62721741,g16:4096:32,retdedup,7.321,0.026,5,ok_slow,1.48x slower; MANDATE_B no-gain g8+g16 err<=0.25
