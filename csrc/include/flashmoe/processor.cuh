@@ -453,12 +453,15 @@ namespace flashmoe::processor
               const size_t fullBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
               size_t putBytes = fullBytes;
               if constexpr (wire::returnEnabled()) {
-                auto* scaleScratch = reinterpret_cast<float*>(workspace);
-                wire::quantizeCta<Element>(rowPtr, scaleScratch,
-                  static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
-                  static_cast<unsigned>(threads));
-                putBytes = wire::payloadBytes(static_cast<unsigned>(task.tileSize()),
-                                              static_cast<unsigned>(H));
+                const unsigned nRows = static_cast<unsigned>(task.tileSize());
+                const unsigned nH = static_cast<unsigned>(H);
+                if (wire::payloadFitsWindow(nRows, nH)) {
+                  auto* scaleScratch = reinterpret_cast<float*>(workspace);
+                  wire::quantizeCta<Element>(rowPtr, scaleScratch, nRows, nH,
+                    static_cast<unsigned>(threads));
+                  putBytes = wire::payloadBytes(nRows, nH);
+                }
+                // else: leave putBytes=fullBytes (no compress / no dual-put)
               }
               if (!threadIdx.x) {
                 if constexpr (wire::returnEnabled()) {
@@ -468,15 +471,23 @@ namespace flashmoe::processor
                   static_cast<uint>(mCoord), task.tileSize(), sProducerBit, stateNumber,
                 };
                 const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
-                // Split put→fence→signal (BT-COMM-7). quiet() segfaulted on
-                // wirecomp8/8k; fused putmem_signal_nbi @ short len → ~61–84% err
-                // (wirecomp7) with authentic ratio≈0.5.
+                // Dual-put (wirecomp10): int8 window nbi, then scales+signal fused.
+                // Isolates whether a single short fused put of (int8|scales) is what
+                // corrupts CXI (~61% wirecomp7). Contiguous layout i8|scales @ nElem;
+                // no quiet/blocking (SEGV on 8/9). Sibling owns spoob/fence/OOP.
                 if constexpr (wire::returnEnabled()) {
+                  const size_t nElem = static_cast<size_t>(task.tileSize())
+                                    * static_cast<size_t>(H);
+                  const size_t scaleBytes =
+                    static_cast<size_t>(task.tileSize()) * sizeof(float);
                   nvshmem_putmem_nbi(task.rcData + symOffset,
                                     task.cData[1] + symOffset,
-                                    putBytes, task.pe());
-                  nvshmem_fence();
-                  nvshmemx_signal_op(task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                                    nElem, task.pe());
+                  nvshmem_putmem_signal_nbi(
+                    task.rcData + symOffset + nElem,
+                    task.cData[1] + symOffset + nElem,
+                    scaleBytes,
+                    task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
                 } else {
                   nvshmem_putmem_signal_nbi(task.rcData + symOffset,
                                             task.cData[1] + symOffset,

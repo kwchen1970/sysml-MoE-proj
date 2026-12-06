@@ -56,12 +56,18 @@ constexpr bool returnEnabled() {
 
 __host__ __device__ __forceinline__
 constexpr size_t payloadBytes(const unsigned nRows, const unsigned H) {
-  const size_t raw = static_cast<size_t>(nRows) * static_cast<size_t>(H)
-                   + static_cast<size_t>(nRows) * sizeof(float);
-  // wirecomp7 @ 64 B: WIRE_BYTES ratio≈0.501 (authentic) but g8/g16 err≈61–84%.
-  // Override with -DFLASHMOE_WIRE_PUT_ALIGN=256|4096 for coarser CXI granules.
-  constexpr size_t A = static_cast<size_t>(FLASHMOE_WIRE_PUT_ALIGN);
-  return (raw + (A - 1u)) & ~(A - 1u);
+  // Contiguous int8[nRows*H] | float scales[nRows] (no mid-pad). Dual-put
+  // (wirecomp10) ships the two spans as separate NVSHMEM ops; recordPut counts
+  // this exact total for WIRE_BYTES authenticity (ratio ≈ 0.5 vs bf16).
+  return static_cast<size_t>(nRows) * static_cast<size_t>(H)
+       + static_cast<size_t>(nRows) * sizeof(float);
+}
+
+/// True when compressed payload fits inside the bf16 tile window (in-place safe).
+__host__ __device__ __forceinline__
+constexpr bool payloadFitsWindow(const unsigned nRows, const unsigned H) {
+  return payloadBytes(nRows, H)
+      <= static_cast<size_t>(nRows) * static_cast<size_t>(H) * sizeof(__nv_bfloat16);
 }
 
 __host__ __device__ __forceinline__
