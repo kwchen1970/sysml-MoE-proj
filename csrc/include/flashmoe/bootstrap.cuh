@@ -321,9 +321,10 @@ namespace flashmoe {
     CHECK_CUDA(cudaMallocAsync(&gtqHeads, sizeof(uint) * gtqHeadsLength, stream));
     CHECK_CUDA(cudaMemsetAsync(gtqHeads, 0, sizeof(uint) * gtqHeadsLength, stream));
 
+    // [0, gemmSpan) GEMM tileSync; [gemmSpan, 2*gemmSpan) wire-dequant ready flags.
     uint *tileSync = nullptr;
-    CHECK_CUDA(cudaMallocAsync(&tileSync, sizeof(uint) * gtqHeadsLength, stream));
-    CHECK_CUDA(cudaMemsetAsync(tileSync, 0, sizeof(uint) * gtqHeadsLength, stream));
+    CHECK_CUDA(cudaMallocAsync(&tileSync, sizeof(uint) * gtqHeadsLength * 2u, stream));
+    CHECK_CUDA(cudaMemsetAsync(tileSync, 0, sizeof(uint) * gtqHeadsLength * 2u, stream));
 
     uint *statusQ = nullptr;
     CHECK_CUDA(cudaMallocAsync(&statusQ, sizeof(uint) * processors, stream));
