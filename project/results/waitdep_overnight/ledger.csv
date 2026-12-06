@@ -117,3 +117,11 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:18,retdedup,retdedup,143b879?,62722478,g16:4096:32,retdedup,7.261,0.000,5,ok_slow,err=0 but 0.666x vs fuse5 — no_gain
 2026-12-05 20:18,retdedup,retdedup7,?,62721741,g16:4096:32,fuse5,4.940,0.000,5,ok,
 2026-12-05 20:18,retdedup,retdedup7,?,62721741,g16:4096:32,retdedup,7.321,0.026,5,ok_slow,no_gain err<=0.25
+2026-12-05 20:19,retdedup,retdedupfix,143b879,62722406,g8:4096:32,keep,2.650,0.000,?,ok,DEDUPF5E32
+2026-12-05 20:19,retdedup,retdedupfix,143b879,62722406,g8:4096:32,retdedup,8.467,0.000,?,proven_no_gain,0.313x vs keep err=0 — stop lane
+2026-12-05 20:19,retdedup,retdedupfix,143b879,62722405,g8:4096:32,fuse5,2.997,0.000,?,ok,FUSE5 baseline only
+2026-12-05 20:19,retdedup,retdedupfix,143b879,62722405,g8:4096:32,retdedup,8.473,0.000,?,ok_slow,0.354x vs fuse5
+2026-12-05 20:19,retdedup,retdedupfix,143b879,62722405,g8:16384:32,fuse5,12.490,0.000,?,ok,
+2026-12-05 20:19,retdedup,retdedupfix,143b879,62722405,g8:16384:32,retdedup,38.954,0.000,?,ok_slow,0.321x
+2026-12-05 20:19,retdedup,retdedupfix,143b879,62722407,g16:4096:32,fuse5,4.830,0.000,?,ok,
+2026-12-05 20:19,retdedup,retdedupfix,143b879,62722407,g16:4096:32,retdedup,7.168,0.000,?,proven_no_gain,0.674x vs fuse5 err=0 — stop lane
