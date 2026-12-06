@@ -491,85 +491,112 @@ namespace flashmoe::subscriber
         }
       }
 
-      // BT-FUSE-8 Phase A/B: flush experts whose NVLink peers are all ready (or stall fallback).
-      if (f8Delay) {
-        const uint allMask = (1u << args.world) - 1u;
-        for (int e = warpId; e < args.nLx; e += sNW) {
-          uint doFlush = 0;
-          if (laneId == 0) {
-            const uint mask = args.f8.readyMask[e];
-            if (args.f8.flushState[e] == 0 && mask != 0) {
-              const bool allReady = mask == allMask;
-              const bool timedOut = (++args.f8.stallCount[e]) > fuse8::STALL_LIMIT;
-              if (allReady || timedOut) {
-                if (atomicCAS(args.f8.flushState + e, 0u, 1u) == 0u) {
-                  doFlush = 1;
-                }
-              }
-            }
-          }
-          doFlush = __shfl_sync(0xffffffff, doFlush, 0);
-          if (!doFlush) {
-            continue;
-          }
-          // Collect peers with tokens; optionally pair-gather at E>=128 (Phase B).
-          unsigned tok[4] = {};
-          int peersWithTok[4] = {};
-          int nTokPeers = 0;
-          for (int p = 0; p < args.world; ++p) {
-            if (!(args.f8.readyMask[e] & (1u << p))) {
-              continue;
-            }
-            const auto flagIdx = p * args.nLx + e;
-            cuda::atomic_ref<uint64_t, cuda::thread_scope_system> f{*(flags + flagIdx)};
-            uint64_t signal = SignalConstants::ground;
-            if (laneId == 0) {
-              signal = f.load(cuda::memory_order::acquire);
-            }
-            signal = __shfl_sync(0xffffffff, signal, 0);
-            const auto sp = cuda::std::bit_cast<SignalPayload<PacketStage::initial>>(signal);
-            if (sp.stateNumber == currentStateNumber && sp.routedTokens > 0) {
-              if (nTokPeers < 4) {
-                peersWithTok[nTokPeers] = p;
-                tok[nTokPeers] = sp.routedTokens;
-                ++nTokPeers;
-              }
-            }
-          }
-          const bool doGather = args.f8.mode >= 2 && args.E >= 128 && args.f8.gatherA != nullptr
-            && nTokPeers >= 2;
-          if (doGather) {
-            // Pair (0,1), (2,3), ... into distinct gather slabs; leftover solo.
-            int i = 0;
-            int slot = 0;
-            while (i + 1 < nTokPeers) {
-              const bool gathered = enqueueGatheredPair<subscriberCount, bM, Element>(
-                args, symHeap, peersWithTok[i], peersWithTok[i + 1], e,
-                tok[i], tok[i + 1], slot, laneId, ltQHead);
-              if (!gathered) {
-                enqueuePeerP2P<subscriberCount, bM, Element>(
-                  args, symHeap, peersWithTok[i], e, tok[i], laneId, ltQHead);
-                enqueuePeerP2P<subscriberCount, bM, Element>(
-                  args, symHeap, peersWithTok[i + 1], e, tok[i + 1], laneId, ltQHead);
-              }
-              i += 2;
-              ++slot;
-            }
-            if (i < nTokPeers) {
-              enqueuePeerP2P<subscriberCount, bM, Element>(
-                args, symHeap, peersWithTok[i], e, tok[i], laneId, ltQHead);
-            }
-          }
-          else {
-            for (int i = 0; i < nTokPeers; ++i) {
-              enqueuePeerP2P<subscriberCount, bM, Element>(
-                args, symHeap, peersWithTok[i], e, tok[i], laneId, ltQHead);
+    }
+  };
+
+  // Publish readyMask writes from every subscriber warp before the flush reads them.
+  // A block syncthreads is illegal here: warp 0 is inside the scheduler, not the subscriber.
+  template <unsigned subscriberCount>
+  __device__ __forceinline__
+  void fuse8WarpBarrier() {
+    constexpr unsigned nW = subscriberCount / WARP_SIZE;
+    __shared__ unsigned f8Cnt;
+    const unsigned laneId = threadIdx.x % WARP_SIZE;
+    if (laneId == 0) {
+      cuda::atomic_ref<unsigned, cuda::thread_scope_block> cnt{f8Cnt};
+      const unsigned old = cnt.fetch_add(1u, cuda::memory_order_acq_rel);
+      const unsigned done = (old / nW + 1u) * nW;
+      while (cnt.load(cuda::memory_order_acquire) < done) {}
+    }
+    __syncwarp();
+  }
+
+  /// Flush experts whose NVLink peers are all ready (or stall fallback).
+  /// Called from subscriber::start on every subscriber warp, after fuse8WarpBarrier,
+  /// including warps whose first-stage pending is already zero. Flushing inside the
+  /// scan deadlocks: the scan can retire every flag before another warp's ready bit
+  /// is visible, and start() then never re-enters the scan.
+  template <int subscriberCount, int bM, typename Element>
+  __device__ __forceinline__
+  void flushFuse8(const Heap& symHeap, const Args& args, uint64_t* __restrict__ const& flags,
+                  uint& ltQHead) {
+    constexpr int sNW = subscriberCount / WARP_SIZE;
+    const auto laneId = args.tIdx % WARP_SIZE;
+    const auto warpId = args.tIdx / WARP_SIZE;
+    const auto currentStateNumber = static_cast<uint16_t>(args.stateNumber);
+    const uint allMask = (1u << args.world) - 1u;
+    for (int e = warpId; e < args.nLx; e += sNW) {
+      uint doFlush = 0;
+      if (laneId == 0) {
+        const uint mask = args.f8.readyMask[e];
+        if (args.f8.flushState[e] == 0 && mask != 0) {
+          const bool allReady = mask == allMask;
+          const bool timedOut = (++args.f8.stallCount[e]) > fuse8::STALL_LIMIT;
+          if (allReady || timedOut) {
+            if (atomicCAS(args.f8.flushState + e, 0u, 1u) == 0u) {
+              doFlush = 1;
             }
           }
         }
       }
+      doFlush = __shfl_sync(0xffffffff, doFlush, 0);
+      if (!doFlush) {
+        continue;
+      }
+      unsigned tok[4] = {};
+      int peersWithTok[4] = {};
+      int nTokPeers = 0;
+      for (int p = 0; p < args.world; ++p) {
+        if (!(args.f8.readyMask[e] & (1u << p))) {
+          continue;
+        }
+        const auto flagIdx = p * args.nLx + e;
+        cuda::atomic_ref<uint64_t, cuda::thread_scope_system> f{*(flags + flagIdx)};
+        uint64_t signal = SignalConstants::ground;
+        if (laneId == 0) {
+          signal = f.load(cuda::memory_order::acquire);
+        }
+        signal = __shfl_sync(0xffffffff, signal, 0);
+        const auto sp = cuda::std::bit_cast<SignalPayload<PacketStage::initial>>(signal);
+        if (sp.stateNumber == currentStateNumber && sp.routedTokens > 0) {
+          if (nTokPeers < 4) {
+            peersWithTok[nTokPeers] = p;
+            tok[nTokPeers] = sp.routedTokens;
+            ++nTokPeers;
+          }
+        }
+      }
+      const bool doGather = args.f8.mode >= 2 && args.E >= 128 && args.f8.gatherA != nullptr
+        && nTokPeers >= 2;
+      if (doGather) {
+        int i = 0;
+        int slot = 0;
+        while (i + 1 < nTokPeers) {
+          const bool gathered = enqueueGatheredPair<subscriberCount, bM, Element>(
+            args, symHeap, peersWithTok[i], peersWithTok[i + 1], e,
+            tok[i], tok[i + 1], slot, laneId, ltQHead);
+          if (!gathered) {
+            enqueuePeerP2P<subscriberCount, bM, Element>(
+              args, symHeap, peersWithTok[i], e, tok[i], laneId, ltQHead);
+            enqueuePeerP2P<subscriberCount, bM, Element>(
+              args, symHeap, peersWithTok[i + 1], e, tok[i + 1], laneId, ltQHead);
+          }
+          i += 2;
+          ++slot;
+        }
+        if (i < nTokPeers) {
+          enqueuePeerP2P<subscriberCount, bM, Element>(
+            args, symHeap, peersWithTok[i], e, tok[i], laneId, ltQHead);
+        }
+      }
+      else {
+        for (int i = 0; i < nTokPeers; ++i) {
+          enqueuePeerP2P<subscriberCount, bM, Element>(
+            args, symHeap, peersWithTok[i], e, tok[i], laneId, ltQHead);
+        }
+      }
     }
-  };
+  }
 
   template <int subscriberCount, int bM, typename Element>
   struct Subscriber<SubscriberStage::final, Topology::MIXED, Element, subscriberCount, bM> {
@@ -850,6 +877,8 @@ namespace flashmoe::subscriber
     constexpr Subscriber<SubscriberStage::final, topo, Element, subscriberCount, bM> finalSubscriber{};
 
     const auto laneId = args.tIdx % WARP_SIZE;
+    const bool f8Delay = args.f8.enabled && args.f8.mode >= 1 && topo == Topology::NVLINK_ONLY
+      && args.world > 1 && args.world <= 4;
     uint interrupt = 0;
     if (laneId == 0) {
       cuda::atomic_ref<uint, cuda::thread_scope_block> inr{*args.interrupt};
@@ -862,6 +891,12 @@ namespace flashmoe::subscriber
       // start with the first stage
       if (fSp) {
         initialSubscriber(symHeap, args, flags, args.visitedSet, fSl, fSp, ltQHead);
+      }
+      // Every subscriber warp must arrive, even those whose pending is already 0,
+      // or a warp that finished its scan deadlocks the ones still waiting.
+      if (f8Delay) {
+        fuse8WarpBarrier<subscriberCount>();
+        flushFuse8<subscriberCount, bM, Element>(symHeap, args, flags, ltQHead);
       }
       flags += args.gfSfC;
       finalSubscriber(args, args.visitedSet + firstStageBitSetLength, flags, ltQHead, ssL);
