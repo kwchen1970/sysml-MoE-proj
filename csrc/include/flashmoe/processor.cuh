@@ -485,18 +485,63 @@ namespace flashmoe::processor
         break;
         case TaskType::combine: {
           const auto tileCoord = cute::make_coord(cute::_0{}, task.combineTileIdx());
-          const auto* __restrict__ tokens = reinterpret_cast<Element*>(symHeap.advance<1, 1>(task.epRank(),
+          auto* __restrict__ tokens = reinterpret_cast<Element*>(symHeap.advance<1, 1>(task.epRank(),
             task.localExpertIdx(), static_cast<int>(task.tokenBatchStart())));
           using Tiler = TileGEMM1::TileShape;
           constexpr int bM = cute::get<0>(Tiler{});
           constexpr int bN = cute::get<1>(Tiler{});
           constexpr int Arch = TileGEMM1::TileArch::value;
+          // CTA dequant on peer slab. wirecomp11 busy-wait deadlocked (siblings
+          // hogged SMs so tile0 never ran). Use __nanosleep backoff; sentinel
+          // 0x80000000u avoids collision with GEMM tileSync counters on other slots.
+          if constexpr (wire::returnEnabled()) {
+            if (task.isPeerRemote()) {
+              constexpr uint kDeqDone = 0x80000000u;
+              const uint nLx = E / world;
+              const uint row = static_cast<uint>(task.tokenBatchStart()) / static_cast<uint>(bM);
+              const uint syncIdx = ecTilesM * (task.epRank() * nLx + task.localExpertIdx()) + row;
+              cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + syncIdx)};
+              if (task.combineTileIdx() == 0) {
+                auto* scaleScratch = reinterpret_cast<float*>(workspace);
+                wire::dequantCta<Element>(tokens, scaleScratch,
+                  static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
+                  static_cast<unsigned>(threads));
+                __syncthreads();
+                if (!threadIdx.x) {
+                  tileSync.store(kDeqDone, cuda::memory_order_release);
+                }
+              } else {
+                if (!threadIdx.x) {
+                  while ((tileSync.load(cuda::memory_order_acquire) & kDeqDone) == 0u) {
+                    __nanosleep(1000);
+                  }
+                }
+                __syncthreads();
+              }
+            }
+          }
           // tIds has shape [E, roundEC] with a row-major layout
           const auto* __restrict__ tokenIds = tokenIndices + (task.expertIdx() * roundEC + task.tokenBatchStart());
           const auto* __restrict__ slotRank = reinterpret_cast<const uint8_t*>(tokenIndices + static_cast<size_t>(E) * roundEC)
             + (static_cast<size_t>(task.expertIdx()) * roundEC + task.tokenBatchStart());
           combine<bM, bN, Arch, threads, combineMode>(S, H, workspace, tokenIds, moeOutput, tokens, task.tileSize(),
           tileCoord, slotRank, moeOutput2);
+          if constexpr (wire::returnEnabled()) {
+            if (task.isPeerRemote()) {
+              constexpr uint kDeqDone = 0x80000000u;
+              const uint nLx = E / world;
+              const uint row = static_cast<uint>(task.tokenBatchStart()) / static_cast<uint>(bM);
+              const uint syncIdx = ecTilesM * (task.epRank() * nLx + task.localExpertIdx()) + row;
+              cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + syncIdx)};
+              if (!threadIdx.x) {
+                const auto v = tileSync.fetch_add(1, cuda::memory_order_acq_rel) + 1;
+                // kDeqDone + tilesN1 means all combine tiles finished this row.
+                if (v == kDeqDone + tilesN1) {
+                  tileSync.store(0, cuda::memory_order_relaxed);
+                }
+              }
+            }
+          }
         }
         break;
         }
