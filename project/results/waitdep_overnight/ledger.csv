@@ -414,3 +414,11 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:00,wirecomp,oop_sym,2f66134,62728064,g8:4096:32,keep,2.730,0.000,2,ok,DEDUPF5E32
 2026-12-05 22:00,wirecomp,oop_sym,2f66134,62728064,g8:4096:32,oop_sym,180.010,61.085,2,fail_numerics,ratio=0.501 short-put authentic; err~61% no_win
 2026-12-05 22:00,wirecomp,oop_sym,2f66134,62728147/148,g8/g16,cancelled,,,0,cancelled,peer queue churn
+2026-12-05 23:20,wirecomp,rdzv0,30114a4,62728065,g8:4096:32,dedupf5e32,2.752,0.000,8,ok,smoke keep
+2026-12-05 23:20,wirecomp,rdzv0,30114a4,62728065,g8:4096:32,rdzv0_sf,181.735,61.403,8,fail_numerics,ratio=0.501; FI_CXI_RDZV_THRESHOLD=0 no help
+2026-12-05 23:20,wirecomp,ctadq,?,62728395,g8,fuse5,,,0,cancelled,locked defaults FULLPUT vs FUSE5
+2026-12-05 23:20,wirecomp,oop_sym,2f66134,62728591,g8,oop_sym,,,0,cancelled,remeasure after smoke fail
+2026-12-05 23:20,wirecomp,oop_sym,2f66134,62728592,g16,oop_sym,,,0,cancelled,remeasure after smoke fail
+2026-12-05 23:20,wirecomp,recvquiet,a870c47,62728835,build,recvquiet,,,0,submitted,receiver quiet before dequant
+2026-12-05 23:20,wirecomp,recvquiet,a870c47,62728836,g8:4096:32,recvquiet,,,0,submitted,afterok build vs DEDUPF5E32
+2026-12-05 23:20,wirecomp,STATUS,shortput,FAIL_CLASS,g8,still_fixing,0.501,61,8,fail_numerics,7 levers ~61%; recvquiet in flight
