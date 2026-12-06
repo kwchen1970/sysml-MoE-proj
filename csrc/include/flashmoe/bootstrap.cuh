@@ -321,9 +321,12 @@ namespace flashmoe {
     CHECK_CUDA(cudaMallocAsync(&gtqHeads, sizeof(uint) * gtqHeadsLength, stream));
     CHECK_CUDA(cudaMemsetAsync(gtqHeads, 0, sizeof(uint) * gtqHeadsLength, stream));
 
+    // [0, gtqHeadsLength): GEMM tile barriers.
+    // [gtqHeadsLength, 2*gtqHeadsLength): return-wire dequant ready flags (home-local).
+    // Must not share slots with GEMM — that collision hung wirecomp on g8 (62730797).
     uint *tileSync = nullptr;
-    CHECK_CUDA(cudaMallocAsync(&tileSync, sizeof(uint) * gtqHeadsLength, stream));
-    CHECK_CUDA(cudaMemsetAsync(tileSync, 0, sizeof(uint) * gtqHeadsLength, stream));
+    CHECK_CUDA(cudaMallocAsync(&tileSync, sizeof(uint) * gtqHeadsLength * 2, stream));
+    CHECK_CUDA(cudaMemsetAsync(tileSync, 0, sizeof(uint) * gtqHeadsLength * 2, stream));
 
     uint *statusQ = nullptr;
     CHECK_CUDA(cudaMallocAsync(&statusQ, sizeof(uint) * processors, stream));

@@ -190,29 +190,15 @@ namespace flashmoe::subscriber
   struct Decoder<subscriberCount, PacketStage::last, PeerConnectivity::remote> {
     __device__ __forceinline__
     void operator()(const Args& args, Ingredients& ingredients, unsigned int& lTQHead) const {
-      // With return wire-compress, one combine CTA expands INT8 then loops tilesN1
-      // (avoids multi-CTA dequant races / tileSync deadlocks on the home rank).
-      // taskBound was inflated by eCt*tilesN1; subtract the tiles we no longer enqueue.
-      if constexpr (wire::returnEnabled()) {
-        ingredients.stash = 0;
-        auto* tQp = &((args.tQ + DQ::sNext<DQType::stride, subscriberCount>(lTQHead++))->ingredients);
+      const auto qIdx = DQ::sNext<DQType::stride, subscriberCount>(lTQHead);
+      for (uint i = 0; i < args.tilesN1; ++i) {
+        ingredients.stash = i;
+        auto* tQp = &((args.tQ + DQ::next<DQType::stride, subscriberCount>(qIdx, i))->ingredients);
         cuda::ptx::st(cuda::ptx::space_global, tQp, ingredients);
-        cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
-        cuda::std::ignore = tqh.fetch_add(1, cuda::memory_order_release);
-        if (args.tilesN1 > 1) {
-          atomicSub_block(args.taskCount, args.tilesN1 - 1);
-        }
-      } else {
-        const auto qIdx = DQ::sNext<DQType::stride, subscriberCount>(lTQHead);
-        for (uint i = 0; i < args.tilesN1; ++i) {
-          ingredients.stash = i;
-          auto* tQp = &((args.tQ + DQ::next<DQType::stride, subscriberCount>(qIdx, i))->ingredients);
-          cuda::ptx::st(cuda::ptx::space_global, tQp, ingredients);
-        }
-        lTQHead += args.tilesN1;
-        cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
-        cuda::std::ignore = tqh.fetch_add(args.tilesN1, cuda::memory_order_release);
       }
+      lTQHead += args.tilesN1;
+      cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
+      cuda::std::ignore = tqh.fetch_add(args.tilesN1, cuda::memory_order_release);
     }
   };
 

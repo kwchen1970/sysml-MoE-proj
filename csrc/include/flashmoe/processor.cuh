@@ -481,35 +481,40 @@ namespace flashmoe::processor
           constexpr int bM = cute::get<0>(Tiler{});
           constexpr int bN = cute::get<1>(Tiler{});
           constexpr int Arch = TileGEMM1::TileArch::value;
-          // Return INT8→bf16: when return compress is on, remote decode enqueues a
-          // single combine task (stash=0) that expands once then loops tilesN1.
+          // Return INT8→bf16: tile0 expands once; siblings wait on the upper half of
+          // tileSync (GEMM uses [0, world*nLx*ecTilesM); wire ready uses the next span).
+          // Ready value is stateNumber-tagged so epochs do not need an explicit reset.
           if constexpr (wire::returnEnabled()) {
             if (task.isPeerRemote()) {
-              auto* scaleScratch = reinterpret_cast<float*>(workspace);
-              wire::dequantCta<Element>(tokens, scaleScratch,
-                static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
-                static_cast<unsigned>(threads));
+              const uint nLx = E / world;
+              const uint row = static_cast<uint>(task.tokenBatchStart()) / static_cast<uint>(bM);
+              const uint gemmSpan = world * nLx * ecTilesM;
+              const uint readyIdx = gemmSpan + ecTilesM * (task.epRank() * nLx + task.localExpertIdx()) + row;
+              cuda::atomic_ref<uint, cuda::thread_scope_device> ready{*(pA.tQS + readyIdx)};
+              const uint readyVal = static_cast<uint>(stateNumber) + 1u;
+              if (task.combineTileIdx() == 0) {
+                auto* scaleScratch = reinterpret_cast<float*>(workspace);
+                wire::dequantCta<Element>(tokens, scaleScratch,
+                  static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
+                  static_cast<unsigned>(threads));
+                __syncthreads();
+                if (!threadIdx.x) {
+                  ready.store(readyVal, cuda::memory_order_release);
+                }
+              } else {
+                if (!threadIdx.x) {
+                  while (ready.load(cuda::memory_order_acquire) != readyVal) {}
+                }
+                __syncthreads();
+              }
             }
           }
           // tIds has shape [E, roundEC] with a row-major layout
           const auto* __restrict__ tokenIds = tokenIndices + (task.expertIdx() * roundEC + task.tokenBatchStart());
           const auto* __restrict__ slotRank = reinterpret_cast<const uint8_t*>(tokenIndices + static_cast<size_t>(E) * roundEC)
             + (static_cast<size_t>(task.expertIdx()) * roundEC + task.tokenBatchStart());
-          if constexpr (wire::returnEnabled()) {
-            if (task.isPeerRemote()) {
-              for (uint n = 0; n < tilesN1; ++n) {
-                const auto tc = cute::make_coord(cute::_0{}, n);
-                combine<bM, bN, Arch, threads, combineMode>(S, H, workspace, tokenIds, moeOutput, tokens, task.tileSize(),
-                  tc, slotRank, moeOutput2);
-              }
-            } else {
-              combine<bM, bN, Arch, threads, combineMode>(S, H, workspace, tokenIds, moeOutput, tokens, task.tileSize(),
-                tileCoord, slotRank, moeOutput2);
-            }
-          } else {
-            combine<bM, bN, Arch, threads, combineMode>(S, H, workspace, tokenIds, moeOutput, tokens, task.tileSize(),
-              tileCoord, slotRank, moeOutput2);
-          }
+          combine<bM, bN, Arch, threads, combineMode>(S, H, workspace, tokenIds, moeOutput, tokens, task.tileSize(),
+            tileCoord, slotRank, moeOutput2);
         }
         break;
         }
