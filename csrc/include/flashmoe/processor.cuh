@@ -468,14 +468,14 @@ namespace flashmoe::processor
                   static_cast<uint>(mCoord), task.tileSize(), sProducerBit, stateNumber,
                 };
                 const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
-                // Split put→quiet→signal for short CXI payloads. Fused
-                // putmem_signal_nbi @ payloadBytes correlated with ~61–84% err
-                // (wirecomp7) despite authentic WIRE_BYTES ratio≈0.5.
+                // Split put→fence→signal (BT-COMM-7). quiet() segfaulted on
+                // wirecomp8/8k; fused putmem_signal_nbi @ short len → ~61–84% err
+                // (wirecomp7) with authentic ratio≈0.5.
                 if constexpr (wire::returnEnabled()) {
                   nvshmem_putmem_nbi(task.rcData + symOffset,
                                     task.cData[1] + symOffset,
                                     putBytes, task.pe());
-                  nvshmem_quiet();
+                  nvshmem_fence();
                   nvshmemx_signal_op(task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
                 } else {
                   nvshmem_putmem_signal_nbi(task.rcData + symOffset,

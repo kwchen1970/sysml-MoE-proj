@@ -118,3 +118,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:8192:32,wirecomp7,199.771,61.780,5,fail_numerics,
 2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,dedupf5e32,10.598,0.000,5,ok,
 2026-12-05 20:21,wirecomp,wirecomp7,21c6995,62722439,g8:16384:32,wirecomp7,309.936,66.339,5,fail_numerics,
+2026-12-05 20:45,wirecomp,wirecomp8,2425f59,62724099,g8:4096:32,wirecomp8,,,0,fail_crash,quiet+signal segfault (WIRE_FAIL)
+2026-12-05 20:45,wirecomp,wirecomp8,2425f59,62724100,g16:4096:32,wirecomp8,,,0,fail_crash,quiet+signal segfault
+2026-12-05 20:45,wirecomp,wirecomp8k,2425f59,62724543,g8:4096:32,wirecomp8k,,,0,fail_crash,quiet+signal segfault align=4096
+2026-12-05 20:45,wirecomp,wirecomp8k,2425f59,62724544,g16:4096:32,wirecomp8k,,,0,fail_crash,quiet+signal segfault align=4096
