@@ -235,3 +235,9 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:21,wirecomp,wirecomp9c,ba2d2f4,62726359,g8:4096/8192/16384:32,wirecomp9c,,,0,submitted,resubmit vs DEDUPF5E32 REPS=5
 2026-12-05 21:21,wirecomp,wirecomp9c,ba2d2f4,62726360,g16:4096:32,wirecomp9c,,,0,submitted,resubmit vs DEDUPF5E32 REPS=5
 2026-12-05 21:21,wirecomp,wirecomp9c,ba2d2f4,62726358,g8:4096:32,wirecomp9c,,,0,submitted,resubmit debug smoke REPS=2
+2026-12-05 21:23,wirecomp,wirecomp9c,ba2d2f4,62726358,g8:4096:32,wirecomp9c,175.644,61.702,2,fail_numerics,fence+signal ratio=0.501 same ~61% class as fused
+2026-12-05 21:23,wirecomp,wirecomp10,017aac0,62725894,build,wirecomp10,,,0,fail_build,Cancelled by uid 113131 mid-cmake
+2026-12-05 21:23,wirecomp,wirecomp10,017aac0,62726399,build,wirecomp10,,,0,building,dual-put rebuild
+2026-12-05 21:23,wirecomp,wirecomp10,017aac0,62726400,g8:4096:32,wirecomp10,,,0,submitted,afterok rebuild
+2026-12-05 21:23,wirecomp,wirecomp10,017aac0,62726401,g16:4096:32,wirecomp10,,,0,submitted,afterok rebuild
+2026-12-05 21:23,wirecomp,wirecomp_sp_oob,21031f1,62726305,g4:4096:32,wirecomp_sp_oob,1.538,0.000,1,ok_idle,g4 nPuts=0 not real wire
