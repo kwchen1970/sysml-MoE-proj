@@ -397,3 +397,11 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:13,wirecomp,wirecomp10,017aac0,62727981,g8:4096:32,wirecomp10,184.760,61.498,3,fail_numerics,dual-put ratio=0.501 authentic; same ~61% class as fused/fence/scales_first
 2026-12-05 22:13,wirecomp,align4k,debbc2b,62727791,g8:4096:32,align4k,197.813,61.873,2,fail_numerics,ratio=0.501
 2026-12-05 22:13,wirecomp,wcretfix,e245d81,62727253,g8:4096:32,wcretfix,193.144,3.662,5,fail_numerics,CTA_DEQUANT vs fuse5 (wrong keep); err~3.6 not vs DEDUP yet
+2026-12-05 23:15,wirecomp,wirecomp8e,399199d,62728141,g8,wirecomp8e,,,0,cancelled,GEMM0-OOP SEGV class remasure
+2026-12-05 23:15,wirecomp,wirecomp8e,399199d,62728142,g16,wirecomp8e,,,0,cancelled,GEMM0-OOP SEGV class remasure
+2026-12-05 23:15,wirecomp,wirecomp8e,399199d,62728145,g8,wirecomp8e,,,0,cancelled,GEMM0-OOP SEGV class remasure
+2026-12-05 23:15,wirecomp,wirecomp8e,399199d,62728173,g8,wirecomp8e,,,0,cancelled,GEMM0-OOP SEGV class remasure
+2026-12-05 23:15,wirecomp,oop_sym,2f66134,62727061,g8,oop_sym,,,0,cancelled,superseded by 62728147
+2026-12-05 23:15,wirecomp,oop_sym,2f66134,62727062,g16,oop_sym,,,0,cancelled,superseded by 62728148
+2026-12-05 23:15,wirecomp,oop_sym,2f66134,62728147,g8,oop_sym,,,0,submitted,vs DEDUPF5E32 regular
+2026-12-05 23:15,wirecomp,oop_sym,2f66134,62728148,g16,oop_sym,,,0,submitted,vs DEDUPF5E32 regular
