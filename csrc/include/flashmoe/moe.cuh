@@ -221,9 +221,12 @@ namespace flashmoe::moe
     if (topo == Topology::MIXED && blockIdx.x >= processors) {
       dedup::forwardRole<threads, bM>(ctx.dd, symHeap, ctx.pel, ctx.epRank, ctx.nLx, kArgs.H,
         roundEC, processors, stateNumber);
-      // BT-DEDUP-2 returnAgg/applyReturn gated off: slab reduce was empty/wrong on g8
-      // (err≈23%, ~200× lat). Stock putmem_signal carries correctness; IMA fixed by not
-      // remote-reading metaRecv for publish sizing.
+      if (ctx.dd.returnDedup) {
+        dedup::returnAggRole<threads>(ctx.dd, ctx.epRank, ctx.nLx, kArgs.H, roundEC, processors,
+          ctx.world, stateNumber);
+        dedup::applyReturnRole<threads>(ctx.dd, reinterpret_cast<__nv_bfloat16*>(kArgs.moeOut),
+          reinterpret_cast<__nv_bfloat16*>(ctx.scratchOut), kArgs.H, processors, stateNumber);
+      }
       if (!threadIdx.x) {
         ctx.stateNumbers[blockIdx.x] = sbs::next(stateNumber);
       }
@@ -322,7 +325,16 @@ namespace flashmoe::moe
           cudaMemsetAsync(ctx.dd.retMCnt, 0, sizeof(uint32_t) * ctx.world * ctx.nLx, stream);
           if (ctx.dd.retDone) {
             cudaMemsetAsync(ctx.dd.retDone, 0,
-              sizeof(uint32_t) * (ctx.dd.nodes - 1) * ctx.dd.nodeSize, stream);
+              sizeof(uint32_t) * (ctx.dd.nodes - 1) * ctx.dd.epn, stream);
+          }
+          if (ctx.dd.retSig) {
+            // Ground signals so applyReturn cannot false-match a recycled stateNumber.
+            cudaMemsetAsync(ctx.dd.retSig, 0, sizeof(uint64_t) * (ctx.dd.nodes - 1), stream);
+          }
+          if (ctx.dd.retHdrRecv) {
+            // Ground headers so a timed-out apply cannot replay stale nUnique/rows.
+            cudaMemsetAsync(ctx.dd.retHdrRecv, 0,
+              sizeof(uint32_t) * (ctx.dd.nodes - 1) * (2 + ctx.dd.S), stream);
           }
         }
       }

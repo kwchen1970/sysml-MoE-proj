@@ -7,7 +7,9 @@
 // BT-DEDUP-2: return-side pre-reduce (BT_RETURN_DEDUP=1) on top of DEDUP-1.
 namespace flashmoe::dedup {
   constexpr uint32_t OWN = 0x80000000U;
-  constexpr uint32_t RET_FULL = 0x80000000U; // both k=2 experts on this dest node
+  // Bit 7 of the return-header flags byte. Must NOT be 0x80000000: the header packs
+  // tokenIdx into bits 8..31, so a high-bit RET_FULL would corrupt tok on decode.
+  constexpr uint32_t RET_FULL = 0x80U; // both k=2 experts on this dest node
 
   struct Params {
     cuda::std::byte* send = nullptr;      // symmetric [(E - epn), roundEC, H]
@@ -32,7 +34,7 @@ namespace flashmoe::dedup {
     // BT-DEDUP-2
     uint16_t returnDedup = 0;
     uint32_t* retPair = nullptr;          // local [nodes, S] expert-count per token on dest node
-    uint32_t* retDone = nullptr;          // symmetric [(nodes-1), nodeSize] expert-finish counters
+    uint32_t* retDone = nullptr;          // symmetric [(nodes-1), epn] per-expert finish flags
     uint32_t* retMCnt = nullptr;          // local [world, nLx] M-tile completion counters
     cuda::std::byte* retGather = nullptr; // symmetric [(nodes-1), epn, roundEC, H]
     cuda::std::byte* retCompact = nullptr;// local/symmetric [(nodes-1), S, H] pre-put compact

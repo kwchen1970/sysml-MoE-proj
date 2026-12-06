@@ -412,7 +412,8 @@ namespace flashmoe {
             CHECK_CUDA(cudaMemsetAsync(ddp.retMCnt, 0, sizeof(uint32_t) * world * nLx, stream));
             CHECK_CUDA(cudaMallocAsync(&ddp.peOfEp, sizeof(int) * world, stream));
             CHECK_CUDA(cudaMemcpyAsync(ddp.peOfEp, epRankToGlobalRank, sizeof(int) * world, cudaMemcpyHostToDevice, stream));
-            ddp.retDone = static_cast<uint32_t *>(nvshmem_calloc(static_cast<size_t>(nodes - 1) * nodeSize, sizeof(uint32_t)));
+            // Per-expert finish flags on the home-lr mirror: [(nodes-1), epn].
+            ddp.retDone = static_cast<uint32_t *>(nvshmem_calloc(static_cast<size_t>(nodes - 1) * epn, sizeof(uint32_t)));
             ddp.retGather = static_cast<cuda::std::byte *>(nvshmem_malloc(static_cast<size_t>(nodes - 1) * epn * roundEC * rowBytes));
             ddp.retCompact = static_cast<cuda::std::byte *>(nvshmem_malloc(static_cast<size_t>(nodes - 1) * args.sequenceLength * rowBytes));
             ddp.retRecv = static_cast<cuda::std::byte *>(nvshmem_malloc(static_cast<size_t>(nodes - 1) * args.sequenceLength * rowBytes));
