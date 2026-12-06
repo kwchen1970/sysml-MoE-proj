@@ -270,3 +270,14 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:31,wirecomp,scales_first,30114a4,62726725,build,scales_first,,,0,building,RETURN-only scales-first fused short-put @ cursor/scales-first-9753
 2026-12-05 21:31,wirecomp,scales_first,30114a4,62726726,g8:4096/8192/16384:32,scales_first,,,0,submitted,afterok build vs DEDUPF5E32 REPS=5 NO_FULLPUT
 2026-12-05 21:31,wirecomp,scales_first,30114a4,62726727,g16:4096:32,scales_first,,,0,submitted,afterok g8 vs DEDUPF5E32 REPS=5 NO_FULLPUT
+2026-12-05 18:33,wirecomp,wirecomp9c,ba2d2f4,62726358,g8:4096:32,dedupf5e32,2.766,0.000,2,ok,keep
+2026-12-05 18:33,wirecomp,wirecomp9c,ba2d2f4,62726358,g8:4096:32,wirecomp9c,175.644,61.702,2,fail_numerics,ratio=0.501 authentic; err~61%; in-place+nbi+fence still broken decode
+2026-12-05 18:33,wirecomp,wirecomp_shortput,96ced12,62723652,g8:4096:32,dedupf5e32,2.644,0.000,3,ok,mandate harvest (keep mislabeled fuse5)
+2026-12-05 18:33,wirecomp,wirecomp_shortput,96ced12,62723652,g8:4096:32,wirecomp_shortput,161.397,61.285,2,fail_numerics,ratio=0.501; ~61x slower
+2026-12-05 18:33,wirecomp,wirecomp_shortput,96ced12,62723654,g16:4096:32,dedupf5e32,4.830,0.000,3,ok,
+2026-12-05 18:33,wirecomp,wirecomp_shortput,96ced12,62723654,g16:4096:32,wirecomp_shortput,,,0,fail_crash,SEGV all cand reps
+2026-12-05 18:33,wirecomp,wirecomp6,741f04e,62721985,g8:4096:32,fuse5,3.064,0.000,3,ok,numerics-only NOT keep
+2026-12-05 18:33,wirecomp,wirecomp6,741f04e,62721985,g8:4096:32,wirecomp6,195.628,64.517,3,fail_numerics,both-hops vs FUSE5 only
+2026-12-05 18:33,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,fuse5,5.058,0.000,3,ok,numerics-only NOT keep
+2026-12-05 18:33,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,wirecomp6,232.388,86.389,3,fail_numerics,both-hops vs FUSE5 only
+2026-12-05 18:33,wirecomp,STATUS,shortput,LANE,g8+g16,still_fixing,,,0,still_fixing,ratio=0.501 proven; err~61-84% or SEGV; no keep win
