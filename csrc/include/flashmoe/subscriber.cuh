@@ -48,7 +48,9 @@ namespace flashmoe::subscriber
     const uint ecSignalCount;
     const uint16_t tIdx;
     const uint8_t stateNumber;
-    const fuse8::Params f8;
+    // Pointer (not by-value): when F8 is host-gated off, pass nullptr so the
+    // inactive path does not carry ~72B of Params through subscriber registers.
+    const fuse8::Params* f8;
 
     __device__ __forceinline__
     Args(uint64_t* const& _signals, Task* const& tq,
@@ -67,7 +69,7 @@ namespace flashmoe::subscriber
          const int& epRank_, const uint& roundEC_, const int& experts_,
          const int& ffn_i_size,
          const uint& tid_, const int& tilesN0_, const int& tilesN1_, const int& eCTilesM_,
-         const uint16_t& sNo, const fuse8::Params& f8_ = {}) :
+         const uint16_t& sNo, const fuse8::Params* f8_ = nullptr) :
       flags(_signals),
       tQ(tq + tid_),
       GEMM0Staging(gemm0Staging),
@@ -255,8 +257,8 @@ namespace flashmoe::subscriber
     const auto M = M0 + M1;
     // Ingredients::M is 32-bit; high half carries this pair's M0 so two pairs
     // of the same expert do not share one pairM0 slot.
-    if (pairSlot < 0 || pairSlot >= fuse8::MAX_PAIRS || M0 >= 65536u || M >= 65536u ||
-        args.f8.gatherA == nullptr) {
+    if (args.f8 == nullptr || pairSlot < 0 || pairSlot >= fuse8::MAX_PAIRS || M0 >= 65536u ||
+        M >= 65536u || args.f8->gatherA == nullptr) {
       return false;
     }
     const auto* pkt0 = symHeap.advance<0, 1>(peer0, myLocalExIdx);
@@ -268,8 +270,8 @@ namespace flashmoe::subscriber
       (static_cast<size_t>(sizeof(Element)) * args.I);
     const size_t slot = static_cast<size_t>(myLocalExIdx) * static_cast<size_t>(fuse8::MAX_PAIRS) +
       static_cast<size_t>(pairSlot);
-    auto* gA = args.f8.gatherA + slot * pairABytes;
-    auto* gC = args.f8.gatherC + slot * pairCBytes;
+    auto* gA = args.f8->gatherA + slot * pairABytes;
+    auto* gC = args.f8->gatherC + slot * pairCBytes;
     const unsigned nEl = static_cast<unsigned>(rowBytesA / sizeof(Element));
     // Warp-striped copy of A rows into contiguous gather buffer (pad rows left untouched).
     for (unsigned r = laneId; r < tokens0; r += WARP_SIZE) {
@@ -354,8 +356,9 @@ namespace flashmoe::subscriber
       constexpr int bSw = sizeof(uint) * 8U;
       const auto laneId = args.tIdx % WARP_SIZE;
       const auto warpId = args.tIdx / WARP_SIZE;
-      const bool f8Delay = args.f8.enabled && args.f8.mode >= 1 && topo == Topology::NVLINK_ONLY
-        && args.world > 1 && args.world <= 4 && args.E >= fuse8::MIN_E;
+      const bool f8Delay = args.f8 != nullptr && args.f8->enabled && args.f8->mode >= 1
+        && topo == Topology::NVLINK_ONLY && args.world > 1 && args.world <= 4
+        && args.E >= fuse8::MIN_E;
       for (int i = 0; i < stageLength; ++i) {
         // note we do not need to check sense bits here because it is guaranteed that
         // every mailbox covered here will always be updated per epoch by every process in the world.
@@ -443,18 +446,21 @@ namespace flashmoe::subscriber
         __syncwarp();
         // broadcast received signal from leader to others
         signal = __shfl_sync(0xffffffff, signal, 0);
-        newlyReady = __shfl_sync(0xffffffff, newlyReady, 0);
+        // newlyReady shuffle only when delay-enqueue is live (inactive path matches keep).
+        if (f8Delay) {
+          newlyReady = __shfl_sync(0xffffffff, newlyReady, 0);
+        }
         const auto sigPayload = cuda::std::bit_cast<SignalPayload<PacketStage::initial>>(signal);
         const bool expected = sigPayload.stateNumber == currentStateNumber;
         const bool ahead = sbs::ahead(sigPayload.stateNumber, currentStateNumber);
         pending -= (expected || ahead)? 1 : 0;
         if (f8Delay && newlyReady) {
           if (laneId == 0) {
-            atomicOr(args.f8.readyMask + myLocalExIdx, 1u << peerIdx);
+            atomicOr(args.f8->readyMask + myLocalExIdx, 1u << peerIdx);
           }
           __syncwarp();
           // Late arrival after this expert was already flushed: enqueue immediately.
-          const bool flushed = args.f8.flushState[myLocalExIdx] != 0;
+          const bool flushed = args.f8->flushState[myLocalExIdx] != 0;
           if (flushed && expected && sigPayload.routedTokens > 0) {
             enqueuePeerP2P<subscriberCount, bM, Element>(args, symHeap, peerIdx, myLocalExIdx,
               sigPayload.routedTokens, laneId, ltQHead);
@@ -513,12 +519,12 @@ namespace flashmoe::subscriber
     for (int e = warpId; e < args.nLx; e += sNW) {
       uint doFlush = 0;
       if (laneId == 0) {
-        const uint mask = args.f8.readyMask[e];
-        if (args.f8.flushState[e] == 0 && mask != 0) {
+        const uint mask = args.f8->readyMask[e];
+        if (args.f8->flushState[e] == 0 && mask != 0) {
           const bool allReady = mask == allMask;
-          const bool timedOut = (++args.f8.stallCount[e]) > fuse8::STALL_LIMIT;
+          const bool timedOut = (++args.f8->stallCount[e]) > fuse8::STALL_LIMIT;
           if (allReady || timedOut) {
-            if (atomicCAS(args.f8.flushState + e, 0u, 1u) == 0u) {
+            if (atomicCAS(args.f8->flushState + e, 0u, 1u) == 0u) {
               doFlush = 1;
             }
           }
@@ -532,7 +538,7 @@ namespace flashmoe::subscriber
       int peersWithTok[4] = {};
       int nTokPeers = 0;
       for (int p = 0; p < args.world; ++p) {
-        if (!(args.f8.readyMask[e] & (1u << p))) {
+        if (!(args.f8->readyMask[e] & (1u << p))) {
           continue;
         }
         const auto flagIdx = p * args.nLx + e;
@@ -551,7 +557,7 @@ namespace flashmoe::subscriber
           }
         }
       }
-      const bool doGather = args.f8.mode >= 2 && args.E >= 128 && args.f8.gatherA != nullptr
+      const bool doGather = args.f8->mode >= 2 && args.E >= 128 && args.f8->gatherA != nullptr
         && nTokPeers >= 2;
       if (doGather) {
         int i = 0;
@@ -862,8 +868,9 @@ namespace flashmoe::subscriber
     constexpr Subscriber<SubscriberStage::final, topo, Element, subscriberCount, bM> finalSubscriber{};
 
     const auto laneId = args.tIdx % WARP_SIZE;
-    const bool f8Delay = args.f8.enabled && args.f8.mode >= 1 && topo == Topology::NVLINK_ONLY
-      && args.world > 1 && args.world <= 4 && args.E >= fuse8::MIN_E;
+    const bool f8Delay = args.f8 != nullptr && args.f8->enabled && args.f8->mode >= 1
+      && topo == Topology::NVLINK_ONLY && args.world > 1 && args.world <= 4
+      && args.E >= fuse8::MIN_E;
     uint interrupt = 0;
     if (laneId == 0) {
       cuda::atomic_ref<uint, cuda::thread_scope_block> inr{*args.interrupt};

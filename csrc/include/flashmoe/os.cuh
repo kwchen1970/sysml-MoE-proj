@@ -263,10 +263,12 @@ namespace flashmoe::os
     }
     else {
       const auto tIdx = threadIdx.x - WARP_SIZE;
+      // Pass nullptr when F8 host-gated off so inactive subscriber path stays keep-sized.
+      const fuse8::Params* f8p = ctx.f8.enabled ? &ctx.f8 : nullptr;
       subscriber::Args args{
         ctx.signals, ctx.tQ, ctx.GEMM0Staging, senseBitset, subVisitedSet, interrupt, tQHeads,
         pL, lX, eL, status, taskBound, ctx.world, ctx.nLx, static_cast<uint>(ctx.nLx * ctx.world),
-        ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber, ctx.f8
+        ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber, f8p
       };
       subscriber::start<topo, subscriberCount, bM, ElementC>(symHeap, args, fSbSL);
     }

@@ -336,39 +336,37 @@ namespace flashmoe::processor
         // shared -> registers
         switch (const auto task = currentTask; task.getTaskType()) {
         case TaskType::GEMM0: {
-          // Gathered pairs pack M0 in the high 16 bits of M; the low half is M0+M1.
-          const bool gathered = task.ingredients.isPeerRemote == fuse8::GATHERED;
-          const unsigned packedM = task.M();
-          const unsigned gemmM = gathered ? (packedM & 0xFFFFu) : packedM;
-          const unsigned splitM0 = gathered ? (packedM >> 16) : 0u;
-          const auto* aP = reinterpret_cast<const Element*>(task.aData);
-          const auto* bP = expertUpWeights + expertWeightSize * task.localExpertIdx();
-          auto* __restrict__ cP = reinterpret_cast<Element*>(task.cData[0]);
-          const auto* __restrict__ biasP = biasUp + static_cast<size_t>(I) * task.localExpertIdx();
-          if constexpr (mt == MLPMatmulType::vanilla) {
-            fGET<TileGEMM0, Activation>(workspace, aP, bP, cP, biasP, static_cast<int>(gemmM), I, H, task.tileIdx);
-          }
-          else {
-            const auto* bPv = expertUpVWeights + expertWeightSize * task.localExpertIdx();
-            const auto* __restrict__ biasPv = biasUpV + static_cast<size_t>(I) * task.localExpertIdx();
-            fGET_gated<TileGEMM0, Activation>(workspace, aP, bP, bPv, cP, biasP, biasPv,
-              swishAlpha, swishBeta, static_cast<int>(gemmM), I, H, task.tileIdx);
-          }
-          __syncthreads();
-          if (!threadIdx.x) {
-            cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + task.syncIdx)};
-            const auto isLast = tileSync.fetch_add(1, cuda::memory_order_acq_rel) + 1 == tilesN0;
-            enqueue = isLast;
-            if (isLast && (topo == Topology::NVLINK_ONLY || !task.isPeerRemote())) {
-              // clear the counter as it would no longer be used in this epoch
-              tileSync.store(0, cuda::memory_order_relaxed);
+          // BT-FUSE-8 Phase B gathered path is rare; keep non-gathered body identical to DEDUP keep
+          // so F8-off / world=1 / E<MIN_E stays register- and control-flow-matched.
+          if (task.ingredients.isPeerRemote == fuse8::GATHERED) {
+            const unsigned packedM = task.M();
+            const unsigned gemmM = packedM & 0xFFFFu;
+            const unsigned splitM0 = packedM >> 16;
+            const auto* aP = reinterpret_cast<const Element*>(task.aData);
+            const auto* bP = expertUpWeights + expertWeightSize * task.localExpertIdx();
+            auto* __restrict__ cP = reinterpret_cast<Element*>(task.cData[0]);
+            const auto* __restrict__ biasP = biasUp + static_cast<size_t>(I) * task.localExpertIdx();
+            if constexpr (mt == MLPMatmulType::vanilla) {
+              fGET<TileGEMM0, Activation>(workspace, aP, bP, cP, biasP, static_cast<int>(gemmM), I, H, task.tileIdx);
             }
-          }
-          __syncthreads();
-          if (enqueue) {
-            auto* __restrict__ tQ = pA.ptQ + (task.syncIdx * tilesN1);
-            // BT-FUSE-8 Phase B: gathered GEMM0 → peer-local GEMM1 halves (shared weight stream).
-            if (gathered) {
+            else {
+              const auto* bPv = expertUpVWeights + expertWeightSize * task.localExpertIdx();
+              const auto* __restrict__ biasPv = biasUpV + static_cast<size_t>(I) * task.localExpertIdx();
+              fGET_gated<TileGEMM0, Activation>(workspace, aP, bP, bPv, cP, biasP, biasPv,
+                swishAlpha, swishBeta, static_cast<int>(gemmM), I, H, task.tileIdx);
+            }
+            __syncthreads();
+            if (!threadIdx.x) {
+              cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + task.syncIdx)};
+              const auto isLast = tileSync.fetch_add(1, cuda::memory_order_acq_rel) + 1 == tilesN0;
+              enqueue = isLast;
+              if (isLast && (topo == Topology::NVLINK_ONLY || !task.isPeerRemote())) {
+                tileSync.store(0, cuda::memory_order_relaxed);
+              }
+            }
+            __syncthreads();
+            if (enqueue) {
+              auto* __restrict__ tQ = pA.ptQ + (task.syncIdx * tilesN1);
               constexpr int bMG0 = cute::get<0>(typename TileGEMM0::TileShape{});
               const auto gatheredRow = task.tileIdx / tilesN0;
               const auto M0 = splitM0;
@@ -385,7 +383,6 @@ namespace flashmoe::processor
                 : 0);
               cuda::std::array<cuda::std::byte*, GEMMs> cData = task.cData;
               cData[0] = gemm1A;
-              // Reuse notifyNext after rewriting the task as a peer-local GEMM1 half.
               Task halfTask{
                 ingredients, gemm1A, cData, task.rcData,
                 task.flags, task.syncIdx, localRow * tilesN1
@@ -393,13 +390,41 @@ namespace flashmoe::processor
               notifyNext<PeerConnectivity::p2p, threads>(workspace, halfTask, tQ, tilesN1, flagColStride,
                 localRow * tilesN1, pA.tQH);
             }
-            else if (topo == Topology::MIXED && task.isPeerRemote()) {
-              const auto offset = tilesN1 * (task.tileIdx / tilesN0);
+            __syncthreads();
+            break;
+          }
+          const auto* aP = reinterpret_cast<const Element*>(task.aData);
+          const auto* bP = expertUpWeights + expertWeightSize * task.localExpertIdx();
+          auto* __restrict__ cP = reinterpret_cast<Element*>(task.cData[0]);
+          const auto* __restrict__ biasP = biasUp + static_cast<size_t>(I) * task.localExpertIdx();
+          if constexpr (mt == MLPMatmulType::vanilla) {
+            fGET<TileGEMM0, Activation>(workspace, aP, bP, cP, biasP, task.M(), I, H, task.tileIdx);
+          }
+          else {
+            const auto* bPv = expertUpVWeights + expertWeightSize * task.localExpertIdx();
+            const auto* __restrict__ biasPv = biasUpV + static_cast<size_t>(I) * task.localExpertIdx();
+            fGET_gated<TileGEMM0, Activation>(workspace, aP, bP, bPv, cP, biasP, biasPv,
+              swishAlpha, swishBeta, task.M(), I, H, task.tileIdx);
+          }
+          __syncthreads();
+          if (!threadIdx.x) {
+            cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + task.syncIdx)};
+            const auto isLast = tileSync.fetch_add(1, cuda::memory_order_acq_rel) + 1 == tilesN0;
+            enqueue = isLast;
+            if (isLast && (topo == Topology::NVLINK_ONLY || !task.isPeerRemote())) {
+              // clear the counter as it would no longer be used in this epoch
+              tileSync.store(0, cuda::memory_order_relaxed);
+            }
+          }
+          __syncthreads();
+          if (enqueue) {
+            const auto offset = tilesN1 * (task.tileIdx / tilesN0);
+            auto* __restrict__ tQ = pA.ptQ + (task.syncIdx * tilesN1);
+            if (topo == Topology::MIXED && task.isPeerRemote()) {
               notifyNext<PeerConnectivity::remote, threads>(workspace, task, tQ, tilesN1, flagColStride,
                 offset, pA.tQH);
             }
             else {
-              const auto offset = tilesN1 * (task.tileIdx / tilesN0);
               notifyNext<PeerConnectivity::p2p, threads>(workspace, task, tQ, tilesN1, flagColStride,
                 offset, pA.tQH);
             }
