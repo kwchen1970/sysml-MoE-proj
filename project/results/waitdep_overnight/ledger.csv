@@ -229,3 +229,9 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:20,wirecomp,sp_oob,21031f1,62726245,g1/g4,wirecomp_sp_oob,,,0,submitted,spoob2 gate vs DEDUP (Priority backlog)
 2026-12-05 21:20,wirecomp,sp_oob,21031f1,62726246,g8:4096:32,wirecomp_sp_oob,,,0,submitted,spoob2 g8
 2026-12-05 21:20,wirecomp,sp_oob,21031f1,62726247,g16:4096:32,wirecomp_sp_oob,,,0,submitted,spoob2 g16
+2026-12-05 21:20,wirecomp,wirecomp9c,ba2d2f4,62726140,g8,wirecomp9c,,,0,cancelled,cancelled before start (0s); peer queue churn
+2026-12-05 21:20,wirecomp,wirecomp9c,ba2d2f4,62726141,g16,wirecomp9c,,,0,cancelled,cancelled before start
+2026-12-05 21:20,wirecomp,wirecomp9c,ba2d2f4,62726142,g8q,wirecomp9c,,,0,cancelled,cancelled before start
+2026-12-05 21:21,wirecomp,wirecomp9c,ba2d2f4,62726359,g8:4096/8192/16384:32,wirecomp9c,,,0,submitted,resubmit vs DEDUPF5E32 REPS=5
+2026-12-05 21:21,wirecomp,wirecomp9c,ba2d2f4,62726360,g16:4096:32,wirecomp9c,,,0,submitted,resubmit vs DEDUPF5E32 REPS=5
+2026-12-05 21:21,wirecomp,wirecomp9c,ba2d2f4,62726358,g8:4096:32,wirecomp9c,,,0,submitted,resubmit debug smoke REPS=2
