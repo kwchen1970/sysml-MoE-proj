@@ -428,3 +428,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:29,wirecomp,wcretfix,locked,62728844,g8r,fuse5,,,0,cancelled,FULLPUT vs FUSE5 locked defaults
 2026-12-05 23:29,wirecomp,scales_first,30114a4,62728872,g8,scales_first,,,0,cancelled,known ~61% remasure
 2026-12-05 23:29,wirecomp,dualput,017aac0,62728843,g8,dualput,,,0,cancelled,known ~61% remasure
+2026-12-05 22:29,wirecomp,wirecomp_oop_sym,2f66134,62728064,g8:4096:32,wirecomp_oop_sym,180.010,61.085,2,fail_numerics,ratio=0.501
+2026-12-05 22:29,wirecomp,rdzv0_sf,30114a4,62728065,g8:4096:32,rdzv0_sf,181.735,61.403,2,fail_numerics,scales_first+rdzv still ~61%
+2026-12-05 22:29,wirecomp,wirecomp11,7ec57a1,62728886,build,wirecomp11,,,0,building,CTA_DEQUANT+short-fused
+2026-12-05 22:29,wirecomp,wirecomp11,7ec57a1,62728887,g16:4096:32,wirecomp11,,,0,submitted,afterok regular
