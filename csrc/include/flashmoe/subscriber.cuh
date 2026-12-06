@@ -339,7 +339,7 @@ namespace flashmoe::subscriber
           ingredients.M = cute::ceil_div(sigPayload.routedTokens, bM) * bM;
           ingredients.stash = peerIdx;
           if (topo == Topology::MIXED && pLI.isRemote) {
-            if constexpr (wire::enabled()) {
+            if constexpr (wire::dispatchEnabled()) {
               // Park scales in this peer/expert's GEMM0 staging (unused until GEMM0 runs).
               // Use a single lane for in-place dequant: warp-striped expand still
               // has same-round Element/int8 alias races that survive barriered stripes
@@ -421,7 +421,7 @@ namespace flashmoe::subscriber
                   __trap();
                 }
                 const auto tokenIdx = sigPayload.batchIdx * bM;
-                if constexpr (wire::enabled()) {
+                if constexpr (wire::returnEnabled()) {
                   // Return row lands in home <1,1>; expand before combine tasks enqueue.
                   float scaleScratch[bM];
                   auto* row = reinterpret_cast<Element*>(
@@ -499,7 +499,7 @@ namespace flashmoe::subscriber
                   __trap();
                 }
                 const auto tokenIdx = sigPayload.batchIdx * bM;
-                if constexpr (wire::enabled()) {
+                if constexpr (wire::returnEnabled()) {
                   float scaleScratch[bM];
                   auto* row = reinterpret_cast<Element*>(
                     symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));

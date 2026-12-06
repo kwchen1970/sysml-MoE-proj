@@ -92,7 +92,7 @@ namespace flashmoe::moe
       sizeof(Element) * bM * bN1), MAX_ALIGNMENT);
     // Wire-compress needs per-row scale scratch (EC floats) in dispatch CTA smem and
     // enough headroom in the processor workspace (GEMM1 smem already covers bM floats).
-    const auto wireScaleBytes = flashmoe::wire::enabled()
+    const auto wireScaleBytes = flashmoe::wire::dispatchEnabled()
       ? flashmoe::wire::scaleScratchBytes(static_cast<unsigned>(EC)) : 0u;
     // Match dispatch.cuh: PEL table is rTCL-aligned (bank-width), then seC[E]+sPTT[world],
     // then optional per-row scale scratch. Under-sizing here lets scales overrun smem.

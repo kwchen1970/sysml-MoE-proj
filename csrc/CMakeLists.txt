@@ -289,7 +289,20 @@ endif()
 
 # Inter-node dispatch/return INT8 wire compression (cast at put/get boundaries).
 # Default ON on cursor/wire-compression-*; pass -DFLASHMOE_WIRE_COMPRESS=OFF to disable.
+# Hop isolates: -DFLASHMOE_WIRE_COMPRESS_DISPATCH=OFF or _RETURN=OFF (cmake BOOL).
 option(FLASHMOE_WIRE_COMPRESS "Quantize MIXED remote payloads to INT8+per-row scale on the wire" ON)
+option(FLASHMOE_WIRE_COMPRESS_DISPATCH "Wire-compress dispatch (tokens → expert) hop" ON)
+option(FLASHMOE_WIRE_COMPRESS_RETURN "Wire-compress return (expert → home) hop" ON)
 if(FLASHMOE_WIRE_COMPRESS)
   target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_WIRE_COMPRESS=1)
+  if(FLASHMOE_WIRE_COMPRESS_DISPATCH)
+    target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_WIRE_COMPRESS_DISPATCH=1)
+  else()
+    target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_WIRE_COMPRESS_DISPATCH=0)
+  endif()
+  if(FLASHMOE_WIRE_COMPRESS_RETURN)
+    target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_WIRE_COMPRESS_RETURN=1)
+  else()
+    target_compile_definitions(testFlashMoE PRIVATE FLASHMOE_WIRE_COMPRESS_RETURN=0)
+  endif()
 endif()

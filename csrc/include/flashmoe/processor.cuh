@@ -451,7 +451,7 @@ namespace flashmoe::processor
               // Full bf16-sized put window (compressed payload lives in the prefix).
               // See dispatch.cuh: short puts on Slingshot correlated with ~63% miss.
               const size_t putBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
-              if constexpr (wire::enabled()) {
+              if constexpr (wire::returnEnabled()) {
                 // Reuse GEMM workspace as scale scratch (bM floats fits easily).
                 auto* scaleScratch = reinterpret_cast<float*>(workspace);
                 wire::quantizeCta<Element>(rowPtr, scaleScratch,

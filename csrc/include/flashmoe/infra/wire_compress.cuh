@@ -24,12 +24,30 @@
 #ifndef FLASHMOE_WIRE_COMPRESS
 #define FLASHMOE_WIRE_COMPRESS 0
 #endif
+// Per-hop gates (default follow FLASHMOE_WIRE_COMPRESS). Use to A/B which
+// Slingshot hop corrupts: -DFLASHMOE_WIRE_COMPRESS_RETURN=0 → dispatch-only, etc.
+#ifndef FLASHMOE_WIRE_COMPRESS_DISPATCH
+#define FLASHMOE_WIRE_COMPRESS_DISPATCH FLASHMOE_WIRE_COMPRESS
+#endif
+#ifndef FLASHMOE_WIRE_COMPRESS_RETURN
+#define FLASHMOE_WIRE_COMPRESS_RETURN FLASHMOE_WIRE_COMPRESS
+#endif
 
 namespace flashmoe::wire {
 
 __host__ __device__ __forceinline__
 constexpr bool enabled() {
   return FLASHMOE_WIRE_COMPRESS != 0;
+}
+
+__host__ __device__ __forceinline__
+constexpr bool dispatchEnabled() {
+  return FLASHMOE_WIRE_COMPRESS_DISPATCH != 0;
+}
+
+__host__ __device__ __forceinline__
+constexpr bool returnEnabled() {
+  return FLASHMOE_WIRE_COMPRESS_RETURN != 0;
 }
 
 __host__ __device__ __forceinline__

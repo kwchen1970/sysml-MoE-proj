@@ -195,7 +195,7 @@ namespace flashmoe
             // NVSHMEM put to payloadBytes() alone was a suspect for Slingshot/CXI
             // corruption (~63% isclose miss with correct in-place codecs).
             const size_t putBytes = sizeof(VectorElement) * routedTokens * vH;
-            if constexpr (wire::enabled()) {
+            if constexpr (wire::dispatchEnabled()) {
               auto* scaleScratch = reinterpret_cast<float*>(
                 workspace + rTCL<PEL>(E) + sizeof(int) * (E + world));
               wire::quantizeCta<Element>(
