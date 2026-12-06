@@ -248,3 +248,11 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:24,wirecomp,wirecomp10,017aac0,62726420,build,wirecomp10,,,0,building,dual-put after mass-cancel
 2026-12-05 21:24,wirecomp,wirecomp10,017aac0,62726421,g8:4096:32,wirecomp10,,,0,submitted,afterok
 2026-12-05 21:24,wirecomp,wirecomp10,017aac0,62726422,g16:4096:32,wirecomp10,,,0,submitted,afterok
+2026-12-05 21:28,wirecomp,wirecomp10,017aac0,62726596,build,wirecomp10,,,0,building,bt-wcfix-dualbld cancel-safe name
+2026-12-05 21:28,wirecomp,wirecomp10,017aac0,62726597,g8:4096:32,wirecomp10,,,0,submitted,bt-wcfix-dual-g8
+2026-12-05 21:28,wirecomp,wirecomp10,017aac0,62726598,g16:4096:32,wirecomp10,,,0,submitted,bt-wcfix-dual-g16
+2026-12-05 21:28,wirecomp,wirecomp_sp_oob,21031f1,62726599,g8:4096:32,wirecomp_sp_oob,,,0,submitted,bt-wcfix-spoob-g8
+2026-12-05 21:28,wirecomp,wirecomp_sp_oob,21031f1,62726601,g16:4096:32,wirecomp_sp_oob,,,0,submitted,bt-wcfix-spoob-g16
+2026-12-05 21:28,wirecomp,wirecomp_oop_fused,b48d450,62726603,g8:4096:32,wirecomp_oop_fused,,,0,submitted,bt-wcfix-oopf-g8
+2026-12-05 21:28,wirecomp,wirecomp_oop_fused,b48d450,62726604,g16:4096:32,wirecomp_oop_fused,,,0,submitted,bt-wcfix-oopf-g16
+2026-12-05 21:28,wirecomp,wcretfix,2e0cb8f,62726414,g8:4096:32,wcretfix,,,0,submitted,sibling DEQUANT_PEER=1 vs keep
