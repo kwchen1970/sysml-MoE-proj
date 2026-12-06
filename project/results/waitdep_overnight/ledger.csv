@@ -354,3 +354,9 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:51,wirecomp,scales_first,30114a4,62727234,g8:4096:32,scales_first,174.141,61.094,2,fail_numerics,ratio=0.501 err~61% same class as data-first; r1 181.8/60.98 r2 166.5/61.21
 2026-12-05 21:51,wirecomp,STATUS,shortput,LANE,g8,still_fixing,,,0,still_fixing,spoob+scales_first no_gain; dual 62726875/77 + a4k 62727466 pending
 2026-12-05 21:55,wirecomp,scales_first,30114a4,62727234,g8:4096:32,scales_first,174.141,61.213,2,fail_numerics,ratio=0.501 same ~61% class as fused/fence
+2026-12-05 21:55,wirecomp,scales_first,30114a4,62727223,g8,scales_first,,,0,cancelled,cancelled before start (queue churn)
+2026-12-05 21:55,wirecomp,scales_first,30114a4,62727224,g16,scales_first,,,0,cancelled,cancelled with g8
+2026-12-05 21:55,wirecomp,wirecomp9c,ba2d2f4,62727225,g8,wirecomp9c,,,0,cancelled,cancelled before start
+2026-12-05 21:55,wirecomp,wirecomp9c,ba2d2f4,62727226,g16,wirecomp9c,,,0,cancelled,cancelled with g8
+2026-12-05 21:55,wirecomp,scales_first,30114a4,62727234,g8:4096:32,keep,2.599,0.000,2,ok,debug smoke keep
+2026-12-05 21:55,wirecomp,scales_first,30114a4,62727234,g8:4096:32,scales_first,174.141,61.213,2,fail_numerics,ratio=0.501 authentic; err~61% SAME CLASS as wirecomp7/9c — scale placement not the axis
