@@ -72,5 +72,8 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721216,g8:16384:32,fuse5,12.030,0.000,6,ok,
 2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721216,g8:16384:32,wirecomp5r,10.131,0.000,6,win,speedup 1.187x err=0
 2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721218,g16:4096:32,fuse5,4.950,0.000,5,ok,return-only g16
-2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721218,g16:4096:32,wirecomp5r,4.655,0.000,5,win,speedup 1.063x err=0
+2026-12-05 19:50,wirecomp,wirecomp5r,23ec00d,62721218,g16:4096:32,wirecomp5r,4.656,0.000,5,win,speedup 1.063x err=0
 2026-12-05 19:51,retdedup,retdedupfix,0d1b216,62720558,g8:4096:32,retdedup,2.688,0.000,3,retract_attribution,0d1b216 gated off returnAgg; delta was dispatch-dedup already in DEDUPF5E32 keep (vs keep 0.981x)
+2026-12-05 19:55,wirecomp,wirecomp5r,23ec00d,62721764,g8:4096/8192/16384:32,vs_dedupf5e32,,,0,submitted,authenticity vs DEDUPF5E32 keep REPS=6
+2026-12-05 19:55,wirecomp,wirecomp5r,23ec00d,62721766,g16:4096:32,vs_dedupf5e32,,,0,submitted,authenticity vs DEDUPF5E32 keep REPS=5
+2026-12-05 19:55,wirecomp,wirecomp5r,23ec00d,62721767,g8:4096/16384:32,wirecomp5r,,,0,submitted,fuse5 confirm re-run REPS=5
