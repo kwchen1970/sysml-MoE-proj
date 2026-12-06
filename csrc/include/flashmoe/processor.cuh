@@ -380,35 +380,13 @@ namespace flashmoe::processor
                 : 0);
               cuda::std::array<cuda::std::byte*, GEMMs> cData = task.cData;
               cData[0] = gemm1A;
-              static_assert(sizeof(Task) % sizeof(uint4) == 0 && alignof(Task) % sizeof(uint4) == 0);
-              using TVT = cutlass::AlignedArray<uint4, sizeof(Task) / sizeof(uint4), alignof(Task)>;
-              auto* __restrict__ sTQ = static_cast<TVT*>(workspace);
-              for (int i = threadIdx.x; i < static_cast<int>(tilesN1); i += threads) {
-                const auto tvv = cuda::std::bit_cast<TVT>(
-                  Task{
-                    ingredients, gemm1A, cData, task.rcData,
-                    task.flags + i * flagColStride,
-                    task.syncIdx, localRow * tilesN1 + static_cast<uint>(i)
-                  });
-                sTQ[i] = tvv;
-              }
-              __syncthreads();
-              constexpr int nRows = sizeof(Task) / sizeof(uint4);
-              const uint numElems = tilesN1 * nRows;
-              auto gT = cute::make_tensor(cute::make_gmem_ptr(reinterpret_cast<uint4*>(tQ)),
-                                          cute::make_layout(cute::make_shape(tilesN1, nRows), cute::LayoutRight{}));
-              auto sT = cute::make_tensor(cute::make_smem_ptr(static_cast<uint4*>(workspace)),
-                                          cute::make_layout(cute::make_shape(tilesN1, nRows), cute::LayoutRight{}));
-              for (int i = threadIdx.x; i < static_cast<int>(numElems); i += threads) {
-                const auto rowIdx = i / nRows;
-                const auto colIdx = i % nRows;
-                gT(rowIdx, colIdx) = sT(rowIdx, colIdx);
-              }
-              __syncthreads();
-              if (!threadIdx.x) {
-                cuda::atomic_ref<uint, cuda::thread_scope_device> tqh{*(pA.tQH + task.syncIdx)};
-                cuda::std::ignore = tqh.fetch_add(tilesN1, cuda::memory_order_release);
-              }
+              // Reuse notifyNext after rewriting the task as a peer-local GEMM1 half.
+              Task halfTask{
+                ingredients, gemm1A, cData, task.rcData,
+                task.flags, task.syncIdx, localRow * tilesN1
+              };
+              notifyNext<PeerConnectivity::p2p, threads>(workspace, halfTask, tQ, tilesN1, flagColStride,
+                localRow * tilesN1, pA.tQH);
             }
             else if (topo == Topology::MIXED && task.isPeerRemote()) {
               const auto offset = tilesN1 * (task.tileIdx / tilesN0);
