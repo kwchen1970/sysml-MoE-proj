@@ -194,3 +194,8 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:09,wirecomp,wirecomp10,017aac0,62725894,build,wirecomp10,,,0,building,dual-put shared_gpu build
 2026-12-05 21:09,wirecomp,wirecomp10,017aac0,62725895,g8:4096:32,wirecomp10,,,0,submitted,dual-put afterok build
 2026-12-05 21:09,wirecomp,wirecomp10,017aac0,62725896,g16:4096:32,wirecomp10,,,0,submitted,dual-put afterok build
+2026-12-05 20:55,wirecomp,wirecomp8,2226d7a,62724099/100,g8/g16,wirecomp8,,,0,segv,OOP+quiet SEGV all ranks; cancelled by peer mid-run
+2026-12-05 21:00,wirecomp,wirecomp8b,b24014a,62725406,g8:4096/8192,wirecomp8b,,,0,segv,OOP+blocking putmem+signal_op also SEGV
+2026-12-05 21:05,wirecomp,wirecomp8c,8cc3c61,62725966,build,wirecomp8c,,,0,building,OOP+fused putmem_signal+trailer; shared_gpu build; split path abandoned
+2026-12-05 21:05,wirecomp,wirecomp8c,8cc3c61,pending_submit,g8+g16,wirecomp8c,,,0,still_fixing,await build 62725966 then submit vs DEDUPF5E32
+2026-12-05 20:35,wirecomp,cert,sshproxy,NOTE,all,,,0,cert_until,Dec 6 17:18 America/New_York
