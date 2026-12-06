@@ -192,12 +192,16 @@ namespace flashmoe::subscriber
     void operator()(const Args& args, Ingredients& ingredients, unsigned int& lTQHead) const {
       // With return wire-compress, one combine CTA expands INT8 then loops tilesN1
       // (avoids multi-CTA dequant races / tileSync deadlocks on the home rank).
+      // taskBound was inflated by eCt*tilesN1; subtract the tiles we no longer enqueue.
       if constexpr (wire::returnEnabled()) {
         ingredients.stash = 0;
         auto* tQp = &((args.tQ + DQ::sNext<DQType::stride, subscriberCount>(lTQHead++))->ingredients);
         cuda::ptx::st(cuda::ptx::space_global, tQp, ingredients);
         cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
         cuda::std::ignore = tqh.fetch_add(1, cuda::memory_order_release);
+        if (args.tilesN1 > 1) {
+          atomicSub_block(args.taskCount, args.tilesN1 - 1);
+        }
       } else {
         const auto qIdx = DQ::sNext<DQType::stride, subscriberCount>(lTQHead);
         for (uint i = 0; i < args.tilesN1; ++i) {
