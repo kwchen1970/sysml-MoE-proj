@@ -12,9 +12,10 @@
  * GEMM/combine still see bf16: cast at put (quantize) and after get (dequant).
  * Compile with -DFLASHMOE_WIRE_COMPRESS=1. NVLink / local paths are untouched.
  *
- * Return short-put path: out-of-place quantize into GEMM0 staging + fused
+ * Return short-put path: OOP quantize into symmetric-heap <0,0> + fused
  * nvshmem_putmem_signal_nbi at payloadBytes (never full bf16).
- * Split signal_op (quiet/blocking putmem/nbi+fence) SEGV'd on CXI return hop.
+ * GEMM0 staging (cData[0]/cudaMalloc) as put src SEGVs on CXI (wirecomp8e).
+ * Split signal_op (quiet/blocking putmem/nbi+fence) also SEGV'd.
  *
  * In-place bf16↔int8 aliases the same bytes: int8[idx] clobbers Element[idx/2].
  * Quantize: read→barrier→write in register-backed chunks (K=16).

@@ -456,11 +456,11 @@ namespace flashmoe::processor
               const cuda::std::byte* putSrc = task.cData[1] + symOffset;
               if constexpr (wire::returnEnabled()) {
                 auto* scaleScratch = reinterpret_cast<float*>(workspace);
-                // Out-of-place: pack into this m-row's GEMM0 staging strip (idle after
-                // GEMM1 for syncIdx). Avoids in-place alias + lets put read a clean slab.
-                auto* wireDst = task.cData[0]
-                  + static_cast<size_t>(mCoord) * static_cast<size_t>(bM)
-                    * static_cast<size_t>(I) * sizeof(Element);
+                // OOP into symmetric-heap send cell <0,0> (idle after dispatch).
+                // Putting from GEMM0 staging (cudaMalloc / cData[0]) SEGVs on CXI.
+                const auto tok = static_cast<size_t>(mCoord) * static_cast<size_t>(bM);
+                auto* wireDst = symHeap.advance<0, 0>(
+                  task.localPeerIdx(), task.localExpertIdx(), tok);
                 wire::quantizeCtaTo<Element>(
                   rowPtr, wireDst, scaleScratch,
                   static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
