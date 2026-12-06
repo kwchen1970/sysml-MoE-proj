@@ -135,3 +135,12 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:21,retdedup,retdedup7,2cac27b,62721741,g16:4096:32,fuse5,4.940,0.000,5,ok,
 2026-12-05 20:21,retdedup,retdedup7,2cac27b,62721741,g16:4096:32,retdedup,7.321,0.026,5,ok_slow,1.48x slower; MANDATE_B no-gain g8+g16 err<=0.25
 2026-12-05 20:22,retdedup,retdedup7,2cac27b,LANE,g8+g16,retdedup,,,0,proven_no_gain,overnight drive closed lane; err<=0.037 but slower — stop GPU
+2026-12-05 20:33,wirecomp,shortput,96ced12,62723652,g8:4096:32,fuse5,2.644,0.000,3,ok,redundant confirm
+2026-12-05 20:33,wirecomp,shortput,96ced12,62723652,g8:4096:32,wirecomp_shortput,161.396,61.285,2,fail_numerics,err~61%; later reps WIRE_FAIL
+2026-12-05 20:34,wirecomp,shortput,96ced12,62723654,g16:4096:32,fuse5,4.830,0.000,3,ok,
+2026-12-05 20:34,wirecomp,shortput,96ced12,62723654,g16:4096:32,wirecomp_shortput,,,0,fail_crash,WIRE_FAIL all reps
+2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724099,g8:4096:32,keep,2.705,0.000,2,ok,OOP+quiet+split-sig
+2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724099,g8:4096:32,wirecomp8,,,0,fail_crash,segfault on srun — still fixing
+2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724100,g16:4096:32,keep,4.636,0.000,1,ok,
+2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724100,g16:4096:32,wirecomp8,,,0,fail_crash,WIRE_FAIL — still fixing
+2026-12-05 20:41,wirecomp,wirecomp8k,?,62724542,g8:4096:32,wirecomp8k,,,0,submitted,next decode attempt vs DEDUPF5E32
