@@ -26,3 +26,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 16:24,retdedup,retdedup5,d54b473,62719750,g4:4096:32,retdedup,1.562,0.000,1,ok,smoke
 2026-12-05 16:24,retdedup,retdedup5,d54b473,62719751,g8:4096:32,fuse5,3.145,0.000,1,ok,then cand hung
 2026-12-05 16:24,retdedup,retdedup5,d54b473,62719751,g8:4096:32,retdedup,,,0,fail_hang,scancel after 4.5min header-only log; blocked deps 753/754/755
+2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g1:4096:32,fuse5,1.372,0.000,2,ok,smoke
+2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g1:4096:32,retdedup,1.409,0.000,2,ok,smoke
+2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g4:4096:32,fuse5,1.574,0.000,2,ok,smoke
+2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g4:4096:32,retdedup,1.535,0.000,2,ok,smoke
