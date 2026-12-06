@@ -419,6 +419,9 @@ namespace flashmoe::subscriber
                 const auto tokenIdx = sigPayload.batchIdx * bM;
                 if constexpr (wire::returnEnabled()) {
                   // Return row lands in home <1,1>; expand before combine tasks enqueue.
+                  // Sender-side quiet/blocking SEGV on CXI; try receiver quiet so the
+                  // short put payload is visible before dequant (hypothesis for ~61% err).
+                  nvshmem_quiet();
                   float scaleScratch[bM];
                   auto* row = reinterpret_cast<Element*>(
                     symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));
@@ -496,6 +499,7 @@ namespace flashmoe::subscriber
                 }
                 const auto tokenIdx = sigPayload.batchIdx * bM;
                 if constexpr (wire::returnEnabled()) {
+                  nvshmem_quiet();
                   float scaleScratch[bM];
                   auto* row = reinterpret_cast<Element*>(
                     symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));
