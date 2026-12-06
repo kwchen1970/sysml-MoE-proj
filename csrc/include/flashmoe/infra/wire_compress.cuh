@@ -10,9 +10,9 @@
  * GEMM/combine still see bf16: cast at put (quantize) and after get (dequant).
  * Compile with -DFLASHMOE_WIRE_COMPRESS=1. NVLink / local paths are untouched.
  *
- * Return short-put path: out-of-place quantize into GEMM0 staging + fused
- * putmem_signal_nbi at payloadBytes (never full bf16). Split put/signal
- * (quiet / blocking putmem / nbi+fence+signal_op) SEGV'd on CXI return hop.
+ * Return short-put path: out-of-place quantize into GEMM0 staging + blocking
+ * fused nvshmem_putmem_signal at payloadBytes (never full bf16).
+ * Split signal_op (quiet/blocking putmem/nbi+fence) SEGV'd on CXI return hop.
  *
  * In-place bf16↔int8 aliases the same bytes: int8[idx] clobbers Element[idx/2].
  * Quantize: read→barrier→write in register-backed chunks (K=16).
@@ -26,6 +26,7 @@
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
 #include <cstdint>
+#include <nvshmem.h>
 
 #ifndef FLASHMOE_WIRE_COMPRESS
 #define FLASHMOE_WIRE_COMPRESS 0
@@ -70,6 +71,15 @@ constexpr size_t payloadBytes(const unsigned nRows, const unsigned H) {
   // 64 B: CXI/Slingshot put lengths are happier at cache-line granularity;
   // 16 B left some EC residues misaligned and correlated with ~63% isclose miss.
   return (raw + 63u) & ~static_cast<size_t>(63);
+}
+
+
+/// OOP short put: blocking fused putmem_signal (no separate signal_op).
+/// signal_op paths SEGV'd on CXI return hop (wirecomp8/8b/9).
+__device__ __forceinline__
+void putMemThenSignal(void* dst, const void* src, const size_t bytes,
+                      uint64_t* sig, const uint64_t val, const int pe) {
+  nvshmem_putmem_signal(dst, src, bytes, sig, val, NVSHMEM_SIGNAL_SET, pe);
 }
 
 __host__ __device__ __forceinline__
