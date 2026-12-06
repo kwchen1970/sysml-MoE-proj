@@ -494,28 +494,13 @@ namespace flashmoe::subscriber
     }
   };
 
-  // Publish readyMask writes from every subscriber warp before the flush reads them.
-  // A block syncthreads is illegal here: warp 0 is inside the scheduler, not the subscriber.
-  template <unsigned subscriberCount>
-  __device__ __forceinline__
-  void fuse8WarpBarrier() {
-    constexpr unsigned nW = subscriberCount / WARP_SIZE;
-    __shared__ unsigned f8Cnt;
-    const unsigned laneId = threadIdx.x % WARP_SIZE;
-    if (laneId == 0) {
-      cuda::atomic_ref<unsigned, cuda::thread_scope_block> cnt{f8Cnt};
-      const unsigned old = cnt.fetch_add(1u, cuda::memory_order_acq_rel);
-      const unsigned done = (old / nW + 1u) * nW;
-      while (cnt.load(cuda::memory_order_acquire) < done) {}
-    }
-    __syncwarp();
-  }
-
   /// Flush experts whose NVLink peers are all ready (or stall fallback).
-  /// Called from subscriber::start on every subscriber warp, after fuse8WarpBarrier,
-  /// including warps whose first-stage pending is already zero. Flushing inside the
-  /// scan deadlocks: the scan can retire every flag before another warp's ready bit
-  /// is visible, and start() then never re-enters the scan.
+  /// Called from subscriber::start on every subscriber warp each OS loop iteration,
+  /// including warps whose first-stage pending is already zero. Flushing only inside
+  /// the scan deadlocks: the scan can retire every flag before another warp's ready
+  /// bit is visible, and start() then never re-enters the scan.
+  /// No subscriber-wide barrier: readyMask uses device atomics; a later loop pass
+  /// sees peer bits. (A prior __shared__ counter barrier hung on uninitialized smem.)
   template <int subscriberCount, int bM, typename Element>
   __device__ __forceinline__
   void flushFuse8(const Heap& symHeap, const Args& args, uint64_t* __restrict__ const& flags,
@@ -892,10 +877,8 @@ namespace flashmoe::subscriber
       if (fSp) {
         initialSubscriber(symHeap, args, flags, args.visitedSet, fSl, fSp, ltQHead);
       }
-      // Every subscriber warp must arrive, even those whose pending is already 0,
-      // or a warp that finished its scan deadlocks the ones still waiting.
+      // Flush even when fSp==0 so late ready bits still get drained.
       if (f8Delay) {
-        fuse8WarpBarrier<subscriberCount>();
         flushFuse8<subscriberCount, bM, Element>(symHeap, args, flags, ltQHead);
       }
       flags += args.gfSfC;
