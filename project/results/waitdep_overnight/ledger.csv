@@ -224,3 +224,5 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:19,wirecomp,wirecomp_sp_oob,21031f1,62726246,g8:4096/8192:32,wirecomp_sp_oob,,,0,submitted,spoob2-g8 vs DEDUPF5E32 REPS=3
 2026-12-05 21:19,wirecomp,wirecomp_sp_oob,21031f1,62726247,g16:4096:32,wirecomp_sp_oob,,,0,submitted,spoob2-g16 vs DEDUPF5E32 REPS=3
 2026-12-05 21:20,wirecomp,scales_first,pending,branch,g8+g16,scales_first,,,0,coded,cursor/shortput-scales-first-e3f8 ready if sp_oob ~61% err
+2026-12-05 21:20,wirecomp,wcsp,wirecomp7,62726219,g8:4096:32,bt-wcsp,,,0,cancelled,redundant short-put vs wirecomp7 already harvested — cancelled
+2026-12-05 21:20,wirecomp,wcsp,wirecomp7,62726220,g16:4096:32,bt-wcsp,,,0,cancelled,redundant short-put vs wirecomp7 already harvested — cancelled
