@@ -78,13 +78,11 @@ namespace flashmoe::dedup {
     const size_t doneIdx = static_cast<size_t>(rn) * dd.epn + eNode;
 
     // NVSHMEM RMA only (nvshmem_ptr stores illegally faulted on Perlmutter+libfabric).
-    // Done flag is a putmem of uint32=1 so wait_until on the mirror observes it even
-    // when intra-node atomics are unavailable under the CPU proxy path.
+    // Pair atomic_set with wait_until on the aggregator (CUDA atomics do not observe it).
     if (!threadIdx.x) {
-      const uint32_t one = 1U;
       nvshmem_putmem_nbi(gather, src, static_cast<size_t>(routed) * rowBytes, mirrorGlobalPe);
-      nvshmem_putmem_nbi(dd.retDone + doneIdx, &one, sizeof(uint32_t), mirrorGlobalPe);
       nvshmem_quiet();
+      nvshmem_uint32_atomic_set(dd.retDone + doneIdx, 1U, mirrorGlobalPe);
     }
     __syncthreads();
   }
