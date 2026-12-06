@@ -418,10 +418,12 @@ namespace flashmoe::subscriber
                 }
                 const auto tokenIdx = sigPayload.batchIdx * bM;
                 if constexpr (wire::returnEnabled()) {
-                  // Return row lands in home <1,1>; expand before combine tasks enqueue.
+                  // Return put dest is <1,1>(expertPeer, lex) — same index combine uses
+                  // via task.epRank()==peerIdx. Using args.epRank (home) dequants the
+                  // wrong slab and leaves int8 garbage where combine reads (~33% err).
                   float scaleScratch[bM];
                   auto* row = reinterpret_cast<Element*>(
-                    symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));
+                    symHeap.advance<1, 1>(lookup.epRank, lookup.localExpertIndex, tokenIdx));
                   wire::dequantGroup<Element>(row, scaleScratch,
                     sigPayload.tokensM, args.H, /*lane=*/0, /*stride=*/1);
                 }
@@ -498,7 +500,7 @@ namespace flashmoe::subscriber
                 if constexpr (wire::returnEnabled()) {
                   float scaleScratch[bM];
                   auto* row = reinterpret_cast<Element*>(
-                    symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));
+                    symHeap.advance<1, 1>(lookup.epRank, lookup.localExpertIndex, tokenIdx));
                   wire::dequantGroup<Element>(row, scaleScratch,
                     sigPayload.tokensM, args.H, /*lane=*/0, /*stride=*/1);
                 }
