@@ -394,3 +394,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:10,wirecomp,rdzv0,30114a4,62728065,g8:4096:32,rdzv0_sf,,,0,submitted,FI_CXI_RDZV_THRESHOLD=0 + scales_first short-put
 2026-12-05 23:11,wirecomp,wirecomp8e,399199d,62728088,g8,wirecomp8e,,,0,cancelled,OOP→GEMM0 known SEGV class
 2026-12-05 23:11,wirecomp,wirecomp8e,399199d,62728089,g16,wirecomp8e,,,0,cancelled,OOP→GEMM0 known SEGV class
+2026-12-05 22:13,wirecomp,wirecomp10,017aac0,62727981,g8:4096:32,wirecomp10,184.760,61.498,3,fail_numerics,dual-put ratio=0.501 authentic; same ~61% class as fused/fence/scales_first
+2026-12-05 22:13,wirecomp,align4k,debbc2b,62727791,g8:4096:32,align4k,197.813,61.873,2,fail_numerics,ratio=0.501
+2026-12-05 22:13,wirecomp,wcretfix,e245d81,62727253,g8:4096:32,wcretfix,193.144,3.662,5,fail_numerics,CTA_DEQUANT vs fuse5 (wrong keep); err~3.6 not vs DEDUP yet
