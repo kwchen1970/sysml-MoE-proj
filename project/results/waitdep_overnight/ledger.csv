@@ -30,3 +30,19 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g1:4096:32,retdedup,1.409,0.000,2,ok,smoke
 2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g4:4096:32,fuse5,1.574,0.000,2,ok,smoke
 2026-12-05 16:33,retdedup,retdedup5,90e63a3,62720330,g4:4096:32,retdedup,1.535,0.000,2,ok,smoke
+2026-12-05 16:34,retdedup,retdedup5,90e63a3,62720331,g8:4096:32,fuse5,3.096,0.000,3,ok,correct-but-slow sibling
+2026-12-05 16:34,retdedup,retdedup5,90e63a3,62720331,g8:4096:32,retdedup,38.552,0.035,3,ok_slow,err<=0.25 but 12.4x slower vs fuse5 — proven no-gain/regression for this bin
+2026-12-05 16:36,retdedup,retdedup5,90e63a3,62720413,g16:4096:32,fuse5,4.798,0.000,3,ok,
+2026-12-05 16:36,retdedup,retdedup5,90e63a3,62720413,g16:4096:32,retdedup,39.179,0.026,3,ok_slow,err<=0.25 but 8.2x slower
+2026-12-05 16:37,retdedup,retdedup5,90e63a3,62720414,g8:8192:32,fuse5,6.059,0.000,3,ok,
+2026-12-05 16:37,retdedup,retdedup5,90e63a3,62720414,g8:8192:32,retdedup,80.869,0.035,3,ok_slow,
+2026-12-05 16:37,retdedup,retdedup5,90e63a3,62720414,g8:16384:32,fuse5,12.322,0.000,3,ok,
+2026-12-05 16:37,retdedup,retdedup5,90e63a3,62720414,g8:16384:32,retdedup,163.091,0.035,3,ok_slow,
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720558,g8:4096:32,fuse5,2.894,0.000,3,ok,BT_RETURN_DEDUP=1; med of per-rep medians
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720558,g8:4096:32,retdedup,2.688,0.000,3,win,speedup 1.077x err=0
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720558,g8:16384:32,fuse5,12.157,0.000,3,ok,
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720558,g8:16384:32,retdedup,10.405,0.000,3,win,speedup 1.168x err=0
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720560,g16:4096:32,fuse5,4.713,0.000,2,ok,med of per-rep medians
+2026-12-05 16:37,retdedup,retdedupfix,0d1b216,62720560,g16:4096:32,retdedup,4.794,0.000,2,no_gain,0.983x vs fuse5 err=0 — proven flat/no-gain on g16
+2026-12-05 16:35,wirecomp,wirecomp3,735fb6f,62720411,g8:4096:32,fuse5,3.062,0.000,3,ok,
+2026-12-05 16:35,wirecomp,wirecomp3,735fb6f,62720411,g8:4096:32,wirecomp1,1025.017,43.472,3,fail_numerics,still broken
