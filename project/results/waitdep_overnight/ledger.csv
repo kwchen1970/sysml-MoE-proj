@@ -173,3 +173,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:00,wirecomp,wirecomp9,933d5a0,62725404,g16:4096:32,wirecomp9,,,0,fail_crash,WIRE_FAIL
 2026-12-05 21:00,wirecomp,wirecomp9,933d5a0,62725405,g8:4096:32,wirecomp9,,,0,fail_crash,g8q WIRE_FAIL
 2026-12-05 21:00,wirecomp,wirecomp8b,933d5a0,62725406,g8:4096:32,wirecomp8b,,,0,fail_crash,WIRE_FAIL — still fixing short-put
+2026-12-05 21:00,wirecomp,wirecomp9,b24014a,62725403,g8:4096:32,wirecomp9,,,0,fail_crash,blocking putmem+signal ALSO SEGV all ranks
+2026-12-05 21:00,wirecomp,wirecomp9,b24014a,62725404,g16:4096:32,wirecomp9,,,0,fail_crash,blocking putmem+signal ALSO SEGV all ranks
+2026-12-05 21:00,wirecomp,wirecomp9,b24014a,62725405,g8:4096:32,wirecomp9,,,0,fail_crash,smoke SEGV; quiet AND blocking split paths dead
+2026-12-05 21:02,wirecomp,wirecomp9c,ba2d2f4,62725685,build,wirecomp9c,,,0,building,in-place+nbi+fence+signal (COMM-7 safe split)
