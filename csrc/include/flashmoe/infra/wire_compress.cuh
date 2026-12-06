@@ -86,8 +86,12 @@ struct PutStats {
   unsigned long long putBytes;
   unsigned long long fullBytes;
   unsigned long long nPuts;
-  unsigned long long chkSum;  // xor-fold of packed payload (diagnosis)
-  unsigned long long chkBytes;
+  // Split send/recv so cross-rank sums can diagnose CXI vs decode:
+  // sum_r(sendChk) == sum_r(recvChk) ⇒ payload intact on wire.
+  unsigned long long sendChk;
+  unsigned long long sendChkBytes;
+  unsigned long long recvChk;
+  unsigned long long recvChkBytes;
 };
 
 extern __device__ PutStats gPutStats;
@@ -113,9 +117,15 @@ unsigned long long payloadChecksum(const void* __restrict__ p, const size_t nByt
 }
 
 __device__ __forceinline__
-void recordChecksum(const unsigned long long chk, const size_t nBytes) {
-  atomicAdd(&gPutStats.chkSum, chk);
-  atomicAdd(&gPutStats.chkBytes, static_cast<unsigned long long>(nBytes));
+void recordSendChecksum(const unsigned long long chk, const size_t nBytes) {
+  atomicAdd(&gPutStats.sendChk, chk);
+  atomicAdd(&gPutStats.sendChkBytes, static_cast<unsigned long long>(nBytes));
+}
+
+__device__ __forceinline__
+void recordRecvChecksum(const unsigned long long chk, const size_t nBytes) {
+  atomicAdd(&gPutStats.recvChk, chk);
+  atomicAdd(&gPutStats.recvChkBytes, static_cast<unsigned long long>(nBytes));
 }
 
 void resetPutStats();

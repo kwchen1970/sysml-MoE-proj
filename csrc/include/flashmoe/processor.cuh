@@ -472,7 +472,7 @@ namespace flashmoe::processor
                   wire::recordPut(putBytes, fullBytes);
                   if (putBytes < fullBytes) {
                     const auto chk = wire::payloadChecksum(task.cData[1] + symOffset, putBytes);
-                    wire::recordChecksum(chk, putBytes);
+                    wire::recordSendChecksum(chk, putBytes);
                   }
                 }
                 const auto flagSignal = SignalPayload<PacketStage::last>{
