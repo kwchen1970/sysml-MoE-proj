@@ -214,92 +214,128 @@ namespace flashmoe::dedup {
     }
     __syncthreads();
 
-    __shared__ uint32_t sNUnique, sTok, sFlags;
-    __shared__ float sP0, sP1;
-    __shared__ int sE0, sJ0, sE1, sJ1;
+    // Pass 1.5: compact owners into a dense record list (staged at head of retCompact).
+    // Serial-per-unique emit was ~12× vs FUSE5; batched emit below kills that tax.
+    struct __align__(8) RetRec {
+      uint32_t tok, flags, ej0, ej1, p0bits, p1bits;
+    };
+    auto* recs = reinterpret_cast<RetRec*>(dd.retCompact + static_cast<size_t>(rn) * dd.S * rowBytes);
+    __shared__ uint32_t sNUnique;
     if (!threadIdx.x) sNUnique = 0;
     __syncthreads();
-
-    // Pass 2: emit one compacted row per unique token (owner = firstMap entry).
     for (int eNode = 0; eNode < dd.epn; ++eNode) {
       const int cnt = static_cast<int>(meta[eNode] < static_cast<uint32_t>(roundEC)
                                          ? meta[eNode] : static_cast<uint32_t>(roundEC));
-      for (int j = 0; j < cnt; ++j) {
+      for (int j = static_cast<int>(threadIdx.x); j < cnt; j += threads) {
         const uint32_t tok = tokMeta[static_cast<size_t>(eNode) * roundEC + j];
         if (tok >= dd.S) continue;
         const uint32_t packed = packEJ(eNode, j);
-        if (firstMap[tok] != packed) continue; // not the owner slot
-
-        if (!threadIdx.x) {
-          sTok = tok;
-          sFlags = flagMeta[static_cast<size_t>(eNode) * roundEC + j];
-          sP0 = __uint_as_float(probMeta[static_cast<size_t>(eNode) * roundEC + j]);
-          sE0 = eNode; sJ0 = j; sE1 = -1; sJ1 = -1; sP1 = 0.f;
-          const uint32_t partner = partnerMap[tok];
-          if (partner != 0xFFFFFFFFU) {
-            sE1 = static_cast<int>(partner >> 16);
-            sJ1 = static_cast<int>(partner & 0xFFFFU);
-            sP1 = __uint_as_float(probMeta[static_cast<size_t>(sE1) * roundEC + sJ1]);
-            sFlags |= RET_FULL;
-          } else if (sFlags & RET_FULL) {
-            // Meta claimed full but partner missing — treat as single-sided.
-            sFlags &= ~RET_FULL;
-          }
+        if (firstMap[tok] != packed) continue;
+        uint32_t flags = flagMeta[static_cast<size_t>(eNode) * roundEC + j];
+        uint32_t ej1 = 0xFFFFFFFFU;
+        uint32_t p1bits = 0;
+        const uint32_t partner = partnerMap[tok];
+        if (partner != 0xFFFFFFFFU) {
+          ej1 = partner;
+          const int e1 = static_cast<int>(partner >> 16);
+          const int j1 = static_cast<int>(partner & 0xFFFFU);
+          p1bits = probMeta[static_cast<size_t>(e1) * roundEC + j1];
+          flags |= RET_FULL;
+        } else {
+          flags &= ~RET_FULL;
         }
-        __syncthreads();
-
-        if (sNUnique >= dd.S) {
-          __syncthreads();
-          continue;
+        const uint32_t pos = atomicAdd(&sNUnique, 1U);
+        if (pos < dd.S) {
+          recs[pos] = RetRec{tok, flags, packed, ej1,
+                             probMeta[static_cast<size_t>(eNode) * roundEC + j], p1bits};
         }
-
-        const auto* row0 = reinterpret_cast<const uint4*>(
-          dd.retGather + (static_cast<size_t>(rn) * dd.epn + sE0) * roundEC * rowBytes +
-          static_cast<size_t>(sJ0) * rowBytes);
-        const uint4* row1p = (sE1 >= 0) ? reinterpret_cast<const uint4*>(
-          dd.retGather + (static_cast<size_t>(rn) * dd.epn + sE1) * roundEC * rowBytes +
-          static_cast<size_t>(sJ1) * rowBytes) : nullptr;
-        const uint32_t outPos = sNUnique;
-        auto* dst = reinterpret_cast<uint4*>(
-          dd.retCompact + (static_cast<size_t>(rn) * dd.S + outPos) * rowBytes);
-        for (int k = static_cast<int>(threadIdx.x); k < rowVecs; k += threads) {
-          alignas(16) __nv_bfloat16 b0[8], b1[8], bo[8];
-          *reinterpret_cast<uint4*>(b0) = row0[k];
-          if (row1p) *reinterpret_cast<uint4*>(b1) = row1p[k];
-          #pragma unroll
-          for (int t = 0; t < 8; ++t) {
-            float v = toF(b0[t]) * sP0;
-            if (row1p) v += toF(b1[t]) * sP1;
-            bo[t] = toB(v);
-          }
-          dst[k] = *reinterpret_cast<uint4*>(bo);
-        }
-        if (!threadIdx.x) {
-          // flags byte: bit0 = slotRank, bit7 = RET_FULL; tok in bits 8..31
-          uint32_t hdr = ((sTok & 0x00FFFFFFU) << 8) | (sFlags & 0xFFU);
-          dd.retHdrSend[static_cast<size_t>(rn) * (2 + dd.S) + 2 + outPos] = hdr;
-          sNUnique += 1;
-        }
-        __syncthreads();
       }
+    }
+    __syncthreads();
+    uint32_t nUnique = sNUnique;
+    if (nUnique > dd.S) nUnique = dd.S;
+
+    // Pass 2: batched scale+combine into the SAME retCompact buffer (records are
+    // consumed before their bytes are overwritten — process from the tail end
+    // into a side window, or copy records first). Copy records to hdr scratch.
+    uint32_t* hdrOut = dd.retHdrSend + static_cast<size_t>(rn) * (2 + dd.S) + 2;
+    // Spill records into winner/posOf maps temporarily? Safer: process BATCH from
+    // registers/shared reading recs[i] before writing row i (row i starts at
+    // retCompact+i*rowBytes; RetRec is 24B << rowBytes, so recs[0..n) live in
+    // the first few rows' space. Process high indices first so we don't clobber.
+    constexpr int BATCH = 8;
+    __shared__ uint32_t bTok[BATCH], bFlags[BATCH], bEj0[BATCH], bEj1[BATCH], bP0[BATCH], bP1[BATCH];
+    for (int base = static_cast<int>(nUnique); base > 0; ) {
+      const int nBat = base < BATCH ? base : BATCH;
+      base -= nBat;
+      if (static_cast<int>(threadIdx.x) < nBat) {
+        const RetRec r = recs[base + threadIdx.x];
+        bTok[threadIdx.x] = r.tok;
+        bFlags[threadIdx.x] = r.flags;
+        bEj0[threadIdx.x] = r.ej0;
+        bEj1[threadIdx.x] = r.ej1;
+        bP0[threadIdx.x] = r.p0bits;
+        bP1[threadIdx.x] = r.p1bits;
+      }
+      __syncthreads();
+      // Each thread strides over BATCH * rowVecs elements.
+      const int span = nBat * rowVecs;
+      for (int idx = static_cast<int>(threadIdx.x); idx < span; idx += threads) {
+        const int bi = idx / rowVecs;
+        const int k = idx - bi * rowVecs;
+        const int e0 = static_cast<int>(bEj0[bi] >> 16);
+        const int j0 = static_cast<int>(bEj0[bi] & 0xFFFFU);
+        const float p0 = __uint_as_float(bP0[bi]);
+        const auto* row0 = reinterpret_cast<const uint4*>(
+          dd.retGather + (static_cast<size_t>(rn) * dd.epn + e0) * roundEC * rowBytes +
+          static_cast<size_t>(j0) * rowBytes);
+        alignas(16) __nv_bfloat16 b0[8], b1[8], bo[8];
+        *reinterpret_cast<uint4*>(b0) = row0[k];
+        float p1 = 0.f;
+        const bool has1 = bEj1[bi] != 0xFFFFFFFFU;
+        if (has1) {
+          const int e1 = static_cast<int>(bEj1[bi] >> 16);
+          const int j1 = static_cast<int>(bEj1[bi] & 0xFFFFU);
+          p1 = __uint_as_float(bP1[bi]);
+          const auto* row1 = reinterpret_cast<const uint4*>(
+            dd.retGather + (static_cast<size_t>(rn) * dd.epn + e1) * roundEC * rowBytes +
+            static_cast<size_t>(j1) * rowBytes);
+          *reinterpret_cast<uint4*>(b1) = row1[k];
+        }
+        #pragma unroll
+        for (int t = 0; t < 8; ++t) {
+          float v = toF(b0[t]) * p0;
+          if (has1) v += toF(b1[t]) * p1;
+          bo[t] = toB(v);
+        }
+        auto* dst = reinterpret_cast<uint4*>(
+          dd.retCompact + (static_cast<size_t>(rn) * dd.S + static_cast<uint32_t>(base + bi)) * rowBytes);
+        dst[k] = *reinterpret_cast<uint4*>(bo);
+      }
+      if (static_cast<int>(threadIdx.x) < nBat) {
+        const uint32_t tok = bTok[threadIdx.x];
+        const uint32_t flags = bFlags[threadIdx.x];
+        hdrOut[base + threadIdx.x] = ((tok & 0x00FFFFFFU) << 8) | (flags & 0xFFU);
+      }
+      __syncthreads();
     }
 
     if (!threadIdx.x) {
-      dd.retHdrSend[static_cast<size_t>(rn) * (2 + dd.S)] = sNUnique;
+      dd.retHdrSend[static_cast<size_t>(rn) * (2 + dd.S)] = nUnique;
       dd.retHdrSend[static_cast<size_t>(rn) * (2 + dd.S) + 1] = stateNumber;
       __threadfence();
       const int recvSl = srcSlot(dd.myNode, srcNode);
       const size_t rb = static_cast<size_t>(H) * 2;
-      if (sNUnique) {
+      if (nUnique) {
         nvshmem_putmem_nbi(dd.retRecv + static_cast<size_t>(recvSl) * dd.S * rb,
                            dd.retCompact + static_cast<size_t>(rn) * dd.S * rb,
-                           static_cast<size_t>(sNUnique) * rb, dd.peOfEp[homePeer]);
+                           static_cast<size_t>(nUnique) * rb, dd.peOfEp[homePeer]);
       }
       nvshmem_putmem_signal_nbi(
         dd.retHdrRecv + static_cast<size_t>(recvSl) * (2 + dd.S),
         dd.retHdrSend + static_cast<size_t>(rn) * (2 + dd.S),
-        sizeof(uint32_t) * (2 + sNUnique), dd.retSig + recvSl,
-        cuda::std::bit_cast<uint64_t>(SignalPayload<PacketStage::initial>{sNUnique, 0U, stateNumber}),
+        sizeof(uint32_t) * (2 + nUnique), dd.retSig + recvSl,
+        cuda::std::bit_cast<uint64_t>(SignalPayload<PacketStage::initial>{nUnique, 0U, stateNumber}),
         NVSHMEM_SIGNAL_SET, dd.peOfEp[homePeer]);
     }
     __syncthreads();
@@ -333,19 +369,36 @@ namespace flashmoe::dedup {
     const uint32_t* hdr = dd.retHdrRecv + static_cast<size_t>(rn) * (2 + dd.S) + 2;
     const auto* rows = reinterpret_cast<const uint4*>(
       dd.retRecv + static_cast<size_t>(rn) * dd.S * static_cast<size_t>(H) * 2);
-    for (uint32_t i = 0; i < nUnique; ++i) {
-      const uint32_t h = hdr[i];
-      const uint32_t tok = (h >> 8) & 0x00FFFFFFU;
-      if (tok >= dd.S) continue;
-      const uint8_t slot = static_cast<uint8_t>(h & 0x7FU); // slotRank in low bits
-      const bool full = (h & RET_FULL) != 0;
-      __nv_bfloat16* base = (full || slot == 0) ? moeOut : (scratchOut ? scratchOut : moeOut);
-      auto* dst = reinterpret_cast<uint4*>(base + static_cast<size_t>(tok) * H);
-      const auto* src = rows + static_cast<size_t>(i) * rowVecs;
-      for (int k = static_cast<int>(threadIdx.x); k < rowVecs; k += threads)
-        dst[k] = src[k];
+    // Batched decode: one syncthreads per BATCH rows instead of per token.
+    constexpr int BATCH = 8;
+    __shared__ uint32_t bTok[BATCH];
+    __shared__ int bFull[BATCH]; // 1 → moeOut, 0 → scratch, -1 → skip
+    for (uint32_t base = 0; base < nUnique; base += BATCH) {
+      const int nBat = static_cast<int>(nUnique - base < BATCH ? nUnique - base : BATCH);
+      if (static_cast<int>(threadIdx.x) < nBat) {
+        const uint32_t h = hdr[base + threadIdx.x];
+        const uint32_t tok = (h >> 8) & 0x00FFFFFFU;
+        bTok[threadIdx.x] = tok;
+        if (tok >= dd.S) {
+          bFull[threadIdx.x] = -1;
+        } else {
+          const uint8_t slot = static_cast<uint8_t>(h & 0x7FU);
+          const bool full = (h & RET_FULL) != 0;
+          bFull[threadIdx.x] = (full || slot == 0 || !scratchOut) ? 1 : 0;
+        }
+      }
+      __syncthreads();
+      const int span = nBat * rowVecs;
+      for (int idx = static_cast<int>(threadIdx.x); idx < span; idx += threads) {
+        const int bi = idx / rowVecs;
+        const int k = idx - bi * rowVecs;
+        if (bFull[bi] < 0) continue;
+        __nv_bfloat16* outBase = bFull[bi] ? moeOut : scratchOut;
+        auto* dst = reinterpret_cast<uint4*>(outBase + static_cast<size_t>(bTok[bi]) * H);
+        dst[k] = rows[(base + static_cast<uint32_t>(bi)) * static_cast<uint32_t>(rowVecs) + k];
+      }
+      __syncthreads();
     }
-    __syncthreads();
   }
 }
 #endif
