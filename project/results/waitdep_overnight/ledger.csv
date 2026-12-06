@@ -473,3 +473,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:31,wirecomp,wirecomp13,08f7c00,62732390,build,wirecomp13,,,0,building,peer-dequant+dual-put for residual 3.65%
 2026-12-05 23:31,wirecomp,wirecomp13,08f7c00,62732391,g8:4096:32,wirecomp13,,,0,submitted,afterok vs DEDUPF5E32
 2026-12-05 23:31,wirecomp,wirecomp13,08f7c00,62732392,g16:4096:32,wirecomp13,,,0,submitted,afterok vs DEDUPF5E32
+2026-12-05 23:40,wirecomp,wirecomp12,1a7dbdc,62731386,g16:4096:32,wirecomp12,217.584,5.381,3,fail_numerics,peer-dequant ratio=0.501; g16 residual~5.35%
+2026-12-05 23:40,wirecomp,wirecomp13,08f7c00,62732390,build,wirecomp13,,,0,build_ok,peer+dual-put
+2026-12-05 23:40,wirecomp,wirecomp13,08f7c00,62732391,g8:4096:32,wirecomp13,,,0,running,debug
