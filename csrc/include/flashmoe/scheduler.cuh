@@ -564,12 +564,19 @@ namespace flashmoe::scheduler
     // reaches its target and still armed after admit. A few seconds with no
     // exit is a hang for this kernel; the printf names the stuck counters.
     unsigned long long pipeStartClk = 0;
+    // Published count at admit. Batch 1 is finished when it has published
+    // more than that and every published task has completed. The task bound
+    // stays above that count (job 62742638: scheduled 7680, bound 8192).
+    uint pipePubAtAdmit = 0;
+    unsigned long long pipeQuietClk = 0;
     if constexpr (!Pipe2) {
       (void)pipe;
       (void)pipeDispatchBlocks;
       (void)pipeSubscriberWarps;
       (void)pipeAdmitted;
       (void)pipeStartClk;
+      (void)pipePubAtAdmit;
+      (void)pipeQuietClk;
     }
     if (!ranAffinity) while (scheduled < tTB || (Pipe2 && !pipeAdmitted)) {
       if constexpr (Pipe2) {
@@ -673,12 +680,35 @@ namespace flashmoe::scheduler
         if (doAdmit) {
           pipeAdmitted = true;
           if (!threadIdx.x) {
+            pipePubAtAdmit = trapPub;
             cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tb{*taskBound};
             tTB = tb.load(cuda::memory_order_relaxed);
           }
           tTB = __shfl_sync(0xffffffff, tTB, 0);
         }
         if (pipeAdmitted && scheduled >= tTB) {
+          break;
+        }
+        uint doExit = 0;
+        if (threadIdx.x == 0 && pipeAdmitted && pipePubAtAdmit != 0 && trapPub > pipePubAtAdmit
+            && trapPub == trapDone && trapPub == scheduled && readyGemm == 0) {
+          const unsigned long long now = clock64();
+          if (pipeQuietClk == 0) {
+            pipeQuietClk = now;
+          }
+          else if (now - pipeQuietClk > 200000ull) {
+            doExit = 1;
+          }
+        }
+        else if (threadIdx.x == 0) {
+          pipeQuietClk = 0;
+        }
+        doExit = __shfl_sync(0xffffffff, doExit, 0);
+        if (doExit) {
+          if (threadIdx.x == 0) {
+            printf("pipe2: retire scheduled=%u bound=%u published=%u\n", scheduled, tTB, trapPub);
+          }
+          tTB = scheduled;
           break;
         }
       }
