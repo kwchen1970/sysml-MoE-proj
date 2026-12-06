@@ -387,3 +387,5 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:08,wirecomp,dualput,017aac0,62726875,g8,dualput,,,0,cancelled,redundant after debug ~61%
 2026-12-05 23:08,wirecomp,dualput,017aac0,62726877,g16,dualput,,,0,cancelled,redundant after debug ~61%
 2026-12-05 23:08,wirecomp,STATUS,dualput,FAIL_NUM,g8,still_fixing,0.501,61.5,8,fail_numerics,scales-first+align4k+dual all ~61%; oopsym next
+2026-12-05 23:09,wirecomp,ctadq,?,62728040,gate,fuse5,,,0,cancelled,locked defaults FULLPUT vs FUSE5
+2026-12-05 23:09,wirecomp,ctadq,?,62728042,g8,fuse5,,,0,cancelled,locked defaults FULLPUT vs FUSE5
