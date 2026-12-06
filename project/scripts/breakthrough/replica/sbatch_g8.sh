@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH -A m4999_g
-#SBATCH -q gpu_debug
+#SBATCH -q debug
 #SBATCH -C gpu&hbm40g
 #SBATCH --job-name=bt-replica
 #SBATCH -t 00:30:00
@@ -59,7 +59,7 @@ run_case() {
   local log="$OUT/${tag}.log"
   echo "=== ${tag} ngpu=${ngpu} replica=${replica} transport=${transport} ===" | tee -a "$OUT/summary.txt"
   set +e
-  timeout -k 20 420 srun --overlap --mpi=cray_shasta \
+  timeout -k 20 360 srun --overlap --mpi=cray_shasta \
     -N "$nodes" -n "$ngpu" --ntasks-per-node="$gpn" \
     --gpus-per-node="$gpn" --gpu-bind=none -c 8 \
     env CUDA_VISIBLE_DEVICES=0,1,2,3 \
