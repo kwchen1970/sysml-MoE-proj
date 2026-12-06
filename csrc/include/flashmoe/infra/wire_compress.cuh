@@ -86,6 +86,8 @@ struct PutStats {
   unsigned long long putBytes;
   unsigned long long fullBytes;
   unsigned long long nPuts;
+  unsigned long long chkSum;  // xor-fold of packed payload (diagnosis)
+  unsigned long long chkBytes;
 };
 
 extern __device__ PutStats gPutStats;
@@ -95,6 +97,25 @@ void recordPut(const size_t putBytes, const size_t fullBytes) {
   atomicAdd(&gPutStats.putBytes, static_cast<unsigned long long>(putBytes));
   atomicAdd(&gPutStats.fullBytes, static_cast<unsigned long long>(fullBytes));
   atomicAdd(&gPutStats.nPuts, 1ull);
+}
+
+/// FNV-1a over packed payload for CXI short-put authenticity diagnosis.
+/// Caller must invoke from a single thread (processor thread0 / subscriber lane).
+__device__ __forceinline__
+unsigned long long payloadChecksum(const void* __restrict__ p, const size_t nBytes) {
+  const auto* b = reinterpret_cast<const unsigned char*>(p);
+  unsigned long long h = 1469598103934665603ull; // FNV offset
+  for (size_t i = 0; i < nBytes; ++i) {
+    h ^= static_cast<unsigned long long>(b[i]);
+    h *= 1099511628211ull;
+  }
+  return h;
+}
+
+__device__ __forceinline__
+void recordChecksum(const unsigned long long chk, const size_t nBytes) {
+  atomicAdd(&gPutStats.chkSum, chk);
+  atomicAdd(&gPutStats.chkBytes, static_cast<unsigned long long>(nBytes));
 }
 
 void resetPutStats();

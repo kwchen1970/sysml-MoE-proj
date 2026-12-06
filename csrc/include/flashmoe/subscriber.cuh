@@ -422,6 +422,12 @@ namespace flashmoe::subscriber
                   float scaleScratch[bM];
                   auto* row = reinterpret_cast<Element*>(
                     symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));
+                  // Diagnosis: checksum short payload as seen on the receiver before dequant.
+                  {
+                    const size_t pb = wire::payloadBytes(sigPayload.tokensM, args.H);
+                    const auto chk = wire::payloadChecksum(row, pb);
+                    wire::recordChecksum(chk, pb);
+                  }
                   wire::dequantGroup<Element>(row, scaleScratch,
                     sigPayload.tokensM, args.H, /*lane=*/0, /*stride=*/1);
                 }
@@ -499,6 +505,11 @@ namespace flashmoe::subscriber
                   float scaleScratch[bM];
                   auto* row = reinterpret_cast<Element*>(
                     symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));
+                  {
+                    const size_t pb = wire::payloadBytes(sigPayload.tokensM, args.H);
+                    const auto chk = wire::payloadChecksum(row, pb);
+                    wire::recordChecksum(chk, pb);
+                  }
                   wire::dequantGroup<Element>(row, scaleScratch,
                     sigPayload.tokensM, args.H, /*lane=*/0, /*stride=*/1);
                 }

@@ -470,6 +470,10 @@ namespace flashmoe::processor
               if (!threadIdx.x) {
                 if constexpr (wire::returnEnabled()) {
                   wire::recordPut(putBytes, fullBytes);
+                  if (putBytes < fullBytes) {
+                    const auto chk = wire::payloadChecksum(task.cData[1] + symOffset, putBytes);
+                    wire::recordChecksum(chk, putBytes);
+                  }
                 }
                 const auto flagSignal = SignalPayload<PacketStage::last>{
                   static_cast<uint>(mCoord), task.tileSize(), sProducerBit, stateNumber,

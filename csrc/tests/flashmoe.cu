@@ -19,15 +19,15 @@
 #include "project_trace_host.cuh"
 
 namespace flashmoe::wire {
-__device__ PutStats gPutStats{0, 0, 0};
+__device__ PutStats gPutStats{0, 0, 0, 0, 0};
 
 void resetPutStats() {
-  const PutStats zero{0, 0, 0};
+  const PutStats zero{0, 0, 0, 0, 0};
   cudaMemcpyToSymbol(gPutStats, &zero, sizeof(PutStats));
 }
 
 PutStats fetchPutStats() {
-  PutStats out{0, 0, 0};
+  PutStats out{0, 0, 0, 0, 0};
   cudaMemcpyFromSymbol(&out, gPutStats, sizeof(PutStats));
   return out;
 }
@@ -641,6 +641,8 @@ void kickstart(const Options& opts) {
     printf("WIRE_BYTES,rank=%d,nPuts=%llu,putBytes=%llu,fullBytes=%llu,ratio=%.4f\n",
            epRank, (unsigned long long)ws.nPuts, (unsigned long long)ws.putBytes,
            (unsigned long long)ws.fullBytes, ratio);
+    printf("WIRE_CHK,rank=%d,chkSum=%llu,chkBytes=%llu\n", epRank,
+           (unsigned long long)ws.chkSum, (unsigned long long)ws.chkBytes);
   }
 #endif
   cudaEvent_t start, stop;
