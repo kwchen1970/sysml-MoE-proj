@@ -471,12 +471,34 @@ namespace flashmoe::processor
                   static_cast<uint>(mCoord), task.tileSize(), sProducerBit, stateNumber,
                 };
                 const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
-                // Short fused put (wirecomp7-safe API). Dual-put also ~61% — corruption
-                // is receive-side. CTA dequant in combine (wirecomp11) is the lever.
-                nvshmem_putmem_signal_nbi(task.rcData + symOffset,
-                                          task.cData[1] + symOffset,
-                                          putBytes,
-                                          task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                // Peer-slab dequant fixed 61%→3.65% (wirecomp12). Residual may be
+                // fused short-put completion; dual-put int8 then scales+signal.
+                if constexpr (wire::returnEnabled()) {
+                  if (putBytes < fullBytes) {
+                    const size_t nElem = static_cast<size_t>(task.tileSize())
+                                      * static_cast<size_t>(H);
+                    const size_t scaleBytes =
+                      static_cast<size_t>(task.tileSize()) * sizeof(float);
+                    nvshmem_putmem_nbi(task.rcData + symOffset,
+                                      task.cData[1] + symOffset,
+                                      nElem, task.pe());
+                    nvshmem_putmem_signal_nbi(
+                      task.rcData + symOffset + nElem,
+                      task.cData[1] + symOffset + nElem,
+                      scaleBytes,
+                      task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  } else {
+                    nvshmem_putmem_signal_nbi(task.rcData + symOffset,
+                                              task.cData[1] + symOffset,
+                                              putBytes,
+                                              task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  }
+                } else {
+                  nvshmem_putmem_signal_nbi(task.rcData + symOffset,
+                                            task.cData[1] + symOffset,
+                                            putBytes,
+                                            task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                }
               }
               __syncthreads();
             }
