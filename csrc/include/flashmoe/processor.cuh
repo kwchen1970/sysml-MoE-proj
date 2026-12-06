@@ -476,18 +476,25 @@ namespace flashmoe::processor
                 // corrupts CXI (~61% wirecomp7). Contiguous layout i8|scales @ nElem;
                 // no quiet/blocking (SEGV on 8/9). Sibling owns spoob/fence/OOP.
                 if constexpr (wire::returnEnabled()) {
-                  const size_t nElem = static_cast<size_t>(task.tileSize())
-                                    * static_cast<size_t>(H);
-                  const size_t scaleBytes =
-                    static_cast<size_t>(task.tileSize()) * sizeof(float);
-                  nvshmem_putmem_nbi(task.rcData + symOffset,
-                                    task.cData[1] + symOffset,
-                                    nElem, task.pe());
-                  nvshmem_putmem_signal_nbi(
-                    task.rcData + symOffset + nElem,
-                    task.cData[1] + symOffset + nElem,
-                    scaleBytes,
-                    task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  if (putBytes < fullBytes) {
+                    const size_t nElem = static_cast<size_t>(task.tileSize())
+                                      * static_cast<size_t>(H);
+                    const size_t scaleBytes =
+                      static_cast<size_t>(task.tileSize()) * sizeof(float);
+                    nvshmem_putmem_nbi(task.rcData + symOffset,
+                                      task.cData[1] + symOffset,
+                                      nElem, task.pe());
+                    nvshmem_putmem_signal_nbi(
+                      task.rcData + symOffset + nElem,
+                      task.cData[1] + symOffset + nElem,
+                      scaleBytes,
+                      task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  } else {
+                    nvshmem_putmem_signal_nbi(task.rcData + symOffset,
+                                              task.cData[1] + symOffset,
+                                              putBytes,
+                                              task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
+                  }
                 } else {
                   nvshmem_putmem_signal_nbi(task.rcData + symOffset,
                                             task.cData[1] + symOffset,
