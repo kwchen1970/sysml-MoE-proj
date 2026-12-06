@@ -436,3 +436,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:30,wirecomp,recvquiet,a870c47,62728836,g8,recvquiet,,,0,cancelled,build failed
 2026-12-05 23:30,wirecomp,recvquiet,a870c47,62728907,build,recvquiet,,,0,submitted,rebuild wipe matx cache
 2026-12-05 23:30,wirecomp,recvquiet,a870c47,62728908,g8:4096:32,recvquiet,,,0,submitted,afterok rebuild vs DEDUPF5E32
+2026-12-05 22:30,wirecomp,wirecomp8e,399199d,62728391,g8:4096/8192/16384:32,wirecomp8e,,SEGV,0,fail_crash,OOP cData[0]+contig+nbi SEGV all reps
+2026-12-05 22:30,wirecomp,wirecomp8e,399199d,62728400,g8:4096/8192/16384:32,wirecomp8e,,SEGV,0,fail_crash,twin confirm SEGV
+2026-12-05 22:30,wirecomp,wirecomp8f,8314ba6,62728608,build,wirecomp8f,,,0,building,symheap OOP port (same as oop_sym)
+2026-12-05 22:30,wirecomp,STATUS,shortput,CERT,g8,still_fixing,0.501,61,8,fail_numerics,OOP/contig/nbi done; short put still ~61%; g16 churn; cert 2026-12-06 17:18 ET
