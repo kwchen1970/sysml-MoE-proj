@@ -217,3 +217,10 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:20,wirecomp,sp_oob,21031f1,62726234,g1/g4:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32 SEGV-RCA fused+contiguous-scales
 2026-12-05 21:20,wirecomp,sp_oob,21031f1,62726236,g8:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32
 2026-12-05 21:20,wirecomp,sp_oob,21031f1,62726237,g16:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32
+2026-12-05 21:18,wirecomp,wirecomp_sp_oob,21031f1,62726201,g1/g4gate,wirecomp_sp_oob,,,0,cancelled,bt-wcfix-gate CANCELLED before start (Priority)
+2026-12-05 21:18,wirecomp,wirecomp_sp_oob,21031f1,62726202,g8:4096:32,wirecomp_sp_oob,,,0,cancelled,bt-wcfix-g8 CANCELLED before start
+2026-12-05 21:18,wirecomp,wirecomp_sp_oob,21031f1,62726203,g16:4096:32,wirecomp_sp_oob,,,0,cancelled,bt-wcfix-g16 CANCELLED before start
+2026-12-05 21:19,wirecomp,wirecomp_sp_oob,21031f1,62726245,g1/g4gate,wirecomp_sp_oob,,,0,submitted,spoob2-gate regular QOS explicit CAND_BIN
+2026-12-05 21:19,wirecomp,wirecomp_sp_oob,21031f1,62726246,g8:4096/8192:32,wirecomp_sp_oob,,,0,submitted,spoob2-g8 vs DEDUPF5E32 REPS=3
+2026-12-05 21:19,wirecomp,wirecomp_sp_oob,21031f1,62726247,g16:4096:32,wirecomp_sp_oob,,,0,submitted,spoob2-g16 vs DEDUPF5E32 REPS=3
+2026-12-05 21:20,wirecomp,scales_first,pending,branch,g8+g16,scales_first,,,0,coded,cursor/shortput-scales-first-e3f8 ready if sp_oob ~61% err
