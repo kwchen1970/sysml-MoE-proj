@@ -77,13 +77,34 @@ namespace flashmoe::dedup {
     auto* gather = dd.retGather + (static_cast<size_t>(rn) * dd.epn + eNode) * roundEC * rowBytes;
     const size_t doneIdx = static_cast<size_t>(rn) * dd.epn + eNode;
 
-    // NVSHMEM RMA only (nvshmem_ptr stores illegally faulted on Perlmutter+libfabric).
-    // Done flag via putmem (not atomic_set): libfabric CPU-proxy often lacks device
-    // atomics across PEs; putmem+wait_until is the reliable pairing.
-    if (!threadIdx.x) {
-      uint32_t one = 1U;
+    // Same-node mirror: prefer nvshmem_ptr (NVLink). Cross-node metaRecv ptrs illegally
+    // faulted on Perlmutter+libfabric — but retGather/retDone are intra-node here.
+    // Done flag: never putmem from a stack/local `uint32_t one` (unsupported source);
+    // use nvshmem_uint32_p (by-value) paired with aggregator's wait_until.
+    void* remoteGather = nvshmem_ptr(gather, mirrorGlobalPe);
+    void* remoteDone = nvshmem_ptr(dd.retDone + doneIdx, mirrorGlobalPe);
+    if (remoteGather != nullptr) {
+      auto* d = reinterpret_cast<uint4*>(remoteGather);
+      const auto* s = reinterpret_cast<const uint4*>(src);
+      const int rowVecs = static_cast<int>(rowBytes / sizeof(uint4));
+      for (int r = 0; r < routed; ++r)
+        for (int k = static_cast<int>(threadIdx.x); k < rowVecs; k += threads)
+          d[static_cast<size_t>(r) * rowVecs + k] = s[static_cast<size_t>(r) * rowVecs + k];
+      __syncthreads();
+      if (!threadIdx.x) {
+        __threadfence_system();
+        if (remoteDone != nullptr) {
+          *static_cast<volatile uint32_t*>(remoteDone) = 1U;
+          __threadfence_system();
+        } else {
+          nvshmem_uint32_p(dd.retDone + doneIdx, 1U, mirrorGlobalPe);
+          nvshmem_quiet();
+        }
+      }
+      __syncthreads();
+    } else if (!threadIdx.x) {
       nvshmem_putmem_nbi(gather, src, static_cast<size_t>(routed) * rowBytes, mirrorGlobalPe);
-      nvshmem_putmem_nbi(dd.retDone + doneIdx, &one, sizeof(uint32_t), mirrorGlobalPe);
+      nvshmem_uint32_p(dd.retDone + doneIdx, 1U, mirrorGlobalPe);
       nvshmem_quiet();
     }
     __syncthreads();
@@ -131,13 +152,20 @@ namespace flashmoe::dedup {
       return;
     }
 
-    // Wait for each expert with work via NVSHMEM wait_until (plain CUDA atomics do
-    // not reliably observe nvshmem_uint32_atomic_set from peer PEs — caused g8/g16 hang).
+    // Wait for each expert with work. Same-node publishers store via nvshmem_ptr
+    // (volatile-visible); RMA path uses uint32_p. Use nvshmem_uint32_test in a
+    // bounded loop — never bare wait_until (missed publish ⇒ multi-minute hang).
     if (!threadIdx.x) {
+      constexpr uint64_t kSpinCap = 500'000'000ULL;
       for (int e = 0; e < dd.epn; ++e) {
         if (meta[e] == 0) continue;
         uint32_t* donePtr = dd.retDone + static_cast<size_t>(rn) * dd.epn + e;
-        nvshmem_uint32_wait_until(donePtr, NVSHMEM_CMP_NE, 0U);
+        uint64_t spins = 0;
+        while (nvshmem_uint32_test(donePtr, NVSHMEM_CMP_NE, 0U) == 0) {
+          // Also accept a plain/volatile store from an intra-node nvshmem_ptr publisher.
+          if (*reinterpret_cast<volatile uint32_t*>(donePtr) != 0U) break;
+          if (++spins > kSpinCap) break; // timed out → partial reduce / nonzero err
+        }
       }
       for (int e = 0; e < dd.epn; ++e) {
         if (meta[e] == 0) continue;
@@ -289,10 +317,13 @@ namespace flashmoe::dedup {
 
     const int rowVecs = (H * 2) / static_cast<int>(sizeof(uint4));
     if (!threadIdx.x) {
+      constexpr uint64_t kSpinCap = 500'000'000ULL;
+      uint64_t spins = 0;
       while (true) {
         const auto p = cuda::std::bit_cast<SignalPayload<PacketStage::initial>>(
           nvshmem_signal_fetch(dd.retSig + rn));
         if (p.stateNumber == stateNumber) break;
+        if (++spins > kSpinCap) break; // timed out → nUnique likely 0 / wrong err
       }
       __threadfence();
     }
