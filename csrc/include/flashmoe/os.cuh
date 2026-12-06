@@ -160,16 +160,11 @@ namespace flashmoe::os
     // Combine tasks
     // ARCH5/6 fused GEMM1→combine is 1-GPU only. Multi-GPU NVLINK must schedule
     // combine like paper stock or home-rank outputs never land.
-    // BT-DEDUP-2: return pre-reduce writes moeOut/scratch via applyReturnRole and never
-    // signals remote combine flags — skip those experts in taskBound + flag mask or the
-    // subscriber spins forever (and any racing decode of stale flags can illegal-address).
+    // returnDedup gather/applyReturn is gated off; stock putmem_signal still fires.
+    (void)returnDedup;
     const bool fuseCombine = (topo == Topology::NVLINK_ONLY) && (ctx.world <= 1);
-    const bool retDedup = returnDedup;
     if (!fuseCombine) {
       for (uint i = threadIdx.x; i < E; i += threads) {
-        if (retDedup && eL[i].isRemote) {
-          continue;
-        }
         const auto eCount = cute::min(eCs[i], EC);
         const auto eCt = cute::ceil_div(eCount, bM);
         atomicAdd_block(taskBound, eCt * tilesN1);
@@ -187,13 +182,13 @@ namespace flashmoe::os
           if (flagIdx >= ecSignalCount * E) {
             break;
           }
-          const auto expertIdx = (flagIdx % nRows) / ecTilesM;
-          const bool isRemote = eL[expertIdx].isRemote;
-          if (fuseCombine || (retDedup && isRemote)) {
-            // ARCH5/6 1-GPU, or BT-DEDUP-2 remote returns: no combine-flag traffic.
+          if (fuseCombine) {
+            // ARCH5/6 1-GPU: GEMM1 owns combine + sense; final subscriber skips these flags.
             bitset.set(j);
             continue;
           }
+          const auto expertIdx = (flagIdx % nRows) / ecTilesM;
+          const bool isRemote = eL[expertIdx].isRemote;
           const auto tileRowIdx = (flagIdx % nRows) % ecTilesM;
           const auto tileColIdx = flagIdx / nRows;
           const auto expertCount = cute::min(eCs[expertIdx], EC);

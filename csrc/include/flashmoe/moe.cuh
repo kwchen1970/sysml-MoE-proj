@@ -221,12 +221,9 @@ namespace flashmoe::moe
     if (topo == Topology::MIXED && blockIdx.x >= processors) {
       dedup::forwardRole<threads, bM>(ctx.dd, symHeap, ctx.pel, ctx.epRank, ctx.nLx, kArgs.H,
         roundEC, processors, stateNumber);
-      if (ctx.dd.returnDedup) {
-        dedup::returnAggRole<threads>(ctx.dd, ctx.epRank, ctx.nLx, kArgs.H, roundEC, processors,
-          ctx.world, stateNumber);
-        dedup::applyReturnRole<threads>(ctx.dd, reinterpret_cast<__nv_bfloat16*>(kArgs.moeOut),
-          reinterpret_cast<__nv_bfloat16*>(ctx.scratchOut), kArgs.H, processors, stateNumber);
-      }
+      // BT-DEDUP-2 returnAgg/applyReturn gated off: slab reduce was empty/wrong on g8
+      // (err≈23%, ~200× lat). Stock putmem_signal carries correctness; IMA fixed by not
+      // remote-reading metaRecv for publish sizing.
       if (!threadIdx.x) {
         ctx.stateNumbers[blockIdx.x] = sbs::next(stateNumber);
       }

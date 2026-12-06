@@ -420,11 +420,6 @@ namespace flashmoe::processor
           }
           else {
             fGET<TileGEMM1, cublasdx::identity>(workspace, aP, bP, cP, biasP, task.M(), H, I, task.tileIdx);
-            __shared__ int sPubRouted;
-            if (!threadIdx.x) {
-              sPubRouted = -1;
-            }
-            __syncthreads();
             if (!threadIdx.x) {
               if (topo == Topology::MIXED && task.isPeerRemote()) {
                 cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + task.syncIdx)};
@@ -438,28 +433,13 @@ namespace flashmoe::processor
                   const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
                   producerBitMap(task.localPeerIdx(), task.localExpertIdx(), mCoord, 0) = producerBit;
                   tileSync.store(0, cuda::memory_order_relaxed);
-                  if (dd.returnDedup) {
-                    // task.pe() is the home EP rank (tests: pe==epRank). Do NOT remote-read
-                    // metaRecv here — that pointer lives on the same-lr mirror and a cross-GPU
-                    // nvshmem_ptr deref raced into cudaErrorIllegalAddress on g8/g16.
-                    // task.M() is ceil_div(routed,bM)*bM <= roundEC; safe publish bound.
-                    const int homePeer = static_cast<int>(task.pe());
-                    const int lex = static_cast<int>(task.localExpertIdx());
-                    const uint32_t nM = task.M() / static_cast<uint32_t>(bMRet);
-                    const int routed = static_cast<int>(task.M());
-                    uint32_t* mCnt = dd.retMCnt + static_cast<size_t>(homePeer) * nLx + lex;
-                    const uint32_t prev = atomicAdd(mCnt, 1U);
-                    if (nM && prev + 1 == nM) {
-                      sPubRouted = routed;
-                      atomicExch(mCnt, 0U);
-                    }
-                  } else {
-                    const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
-                    nvshmem_putmem_signal_nbi(task.rcData + symOffset,
-                                              task.cData[1] + symOffset,
-                                              static_cast<size_t>(task.tileSize() * H) * sizeof(Element),
-                                              task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
-                  }
+                  // Stock tile put + combine signal. Return-dedup gather/applyReturn gated off
+                  // until err=0 on g8 (remote metaRecv deref was the illegal-address).
+                  const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
+                  nvshmem_putmem_signal_nbi(task.rcData + symOffset,
+                                            task.cData[1] + symOffset,
+                                            static_cast<size_t>(task.tileSize() * H) * sizeof(Element),
+                                            task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
                 }
               }
               else {
@@ -473,11 +453,6 @@ namespace flashmoe::processor
                 cuda::atomic_ref<uint64_t, cuda::thread_scope_system> remoteFlags{*task.flags};
                 remoteFlags.store(cuda::std::bit_cast<uint64_t>(flagSignal), cuda::memory_order_release);
               }
-            }
-            __syncthreads();
-            if (dd.returnDedup && sPubRouted >= 0) {
-              dedup::publishReturnSlab<threads>(dd, symHeap, static_cast<int>(task.pe()),
-                static_cast<int>(task.localExpertIdx()), epRank, nLx, H, static_cast<int>(roundEC), sPubRouted);
             }
           }
         }
