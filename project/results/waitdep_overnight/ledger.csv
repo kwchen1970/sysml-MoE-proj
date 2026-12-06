@@ -177,3 +177,13 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:00,wirecomp,wirecomp9,b24014a,62725404,g16:4096:32,wirecomp9,,,0,fail_crash,blocking putmem+signal ALSO SEGV all ranks
 2026-12-05 21:00,wirecomp,wirecomp9,b24014a,62725405,g8:4096:32,wirecomp9,,,0,fail_crash,smoke SEGV; quiet AND blocking split paths dead
 2026-12-05 21:02,wirecomp,wirecomp9c,ba2d2f4,62725685,build,wirecomp9c,,,0,building,in-place+nbi+fence+signal (COMM-7 safe split)
+2026-12-05 21:01,wirecomp,wirecomp9,933d5a0,62725403,g8:4096:32,wirecomp9,,,0,fail_crash,harvest: header then SEGV all ranks; no cudaError
+2026-12-05 21:01,wirecomp,wirecomp9,933d5a0,62725404,g16:4096:32,wirecomp9,,,0,fail_crash,harvest: header then SEGV; cancelled mid-job
+2026-12-05 21:01,wirecomp,wirecomp8b,933d5a0,62725406,g8:4096/8192:32,wirecomp8b,,,0,fail_crash,harvest: header then SEGV every rep
+2026-12-05 21:01,wirecomp,oopsig,b24014a,62724580/25469,g8+g16,wirecomp_oop_sig,,,0,cancelled,bt-oopsig cancelled before start; bin built
+2026-12-05 21:01,wirecomp,wirecomp9b,933d5a0,62725418,g16:4096:32,wirecomp9b,,,0,cancelled,wc9b cancelled before start
+2026-12-05 21:01,retdedup,retdedup,LANE,LANE,g8+g16,retdedup,,,0,closed,Retdedup closed; keep bar DEDUPF5E32
+2026-12-05 21:04,wirecomp,wirecomp_sp_oob,21031f1,62725757,build,wirecomp_sp_oob,,,0,building,contiguous scales + fused put; SEGV RCA fix
+2026-12-05 21:04,wirecomp,wirecomp_sp_oob,21031f1,62725770,g8:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32 REPS=2 afterok build
+2026-12-05 21:04,wirecomp,wirecomp_sp_oob,21031f1,62725771,g8:4096/8192:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32 REPS=3
+2026-12-05 21:04,wirecomp,wirecomp_sp_oob,21031f1,62725772,g16:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32 REPS=3
