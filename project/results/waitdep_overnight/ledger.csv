@@ -166,3 +166,10 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:58,wirecomp,wirecomp9,b24014a,62725167,build,wirecomp9,,,0,building,GPU-node rebuild of same blocking tip
 2026-12-05 20:59,wirecomp,wirecomp9b,933d5a0/b24014a,62725418,g16:4096:32,wirecomp9b,,,0,submitted,OOP+blocking-put vs DEDUPF5E32
 2026-12-05 20:59,wirecomp,wirecomp8b,b24014a,62725406,g8:4096:32,wirecomp8b,,,0,running,peer OOP+blocking-put (same fix)
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724542,g8:4096:32,wirecomp8k,,,0,fail_crash,WIRE_FAIL all reps (align=4096 quiet+signal)
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724543,g8:4096:32,wirecomp8k,,,0,fail_crash,WIRE_FAIL
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724544,g16:4096:32,wirecomp8k,,,0,fail_crash,WIRE_FAIL
+2026-12-05 21:00,wirecomp,wirecomp9,933d5a0,62725403,g8:4096:32,wirecomp9,,,0,fail_crash,OOP+blocking-put WIRE_FAIL
+2026-12-05 21:00,wirecomp,wirecomp9,933d5a0,62725404,g16:4096:32,wirecomp9,,,0,fail_crash,WIRE_FAIL
+2026-12-05 21:00,wirecomp,wirecomp9,933d5a0,62725405,g8:4096:32,wirecomp9,,,0,fail_crash,g8q WIRE_FAIL
+2026-12-05 21:00,wirecomp,wirecomp8b,933d5a0,62725406,g8:4096:32,wirecomp8b,,,0,fail_crash,WIRE_FAIL — still fixing short-put
