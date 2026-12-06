@@ -487,3 +487,8 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:45,wirecomp,STATUS,peerdeq,RESIDUAL,g8/g16,err3.6/5.3,0.501,3.7,6,fail_numerics,authentic short-put; dual no help; still >0.25 and much slower
 2026-12-05 23:56,wirecomp,wirecomp13,08f7c00,62732392,g16:4096:32,wirecomp13,216.654,5.357,3,fail_numerics,peer+dual g16 same ~5.3% as fused peer
 2026-12-05 23:56,wirecomp,wirecomp14,dc4a621,62733046,build,wirecomp14,,,0,build_ok,CTA nanosleep
+2026-12-06 00:05,wirecomp,wirecomp14,dc4a621,62733047,g8:4096:32,wirecomp14,,,0,fail_hang,WIRE_FAIL r1 then hang; CTA nanosleep same class as wc11; scancelled
+2026-12-06 00:05,wirecomp,wirecomp14,dc4a621,62733048,g16,wirecomp14,,,0,cancelled,dep of hung g8
+2026-12-06 00:05,wirecomp,STATUS,int8,QUANT_FLOOR,g8,err~3.65,0.501,3.65,0,tradeoff,sim: per-row int8 on randn*2 → err%≈3.64 under rtol=8e-2 atol=8e-3; matches wc12 residual; no G with ratio≪1 and err<=0.25
+2026-12-06 00:05,wirecomp,TRADEOFF,peerdeq,1a7dbdc,g8,ratio=0.501,err=3.65,lat=201ms,keep=2.6ms,speedup=0.013x,authentic_short_put_but_gate_fail_and_slower
+2026-12-06 00:05,wirecomp,TRADEOFF,peerdeq,1a7dbdc,g16,ratio=0.501,err=5.35,lat=217ms,keep=4.8ms,speedup=0.022x,authentic_short_put_but_gate_fail_and_slower
