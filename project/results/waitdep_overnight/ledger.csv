@@ -405,3 +405,9 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:15,wirecomp,oop_sym,2f66134,62727062,g16,oop_sym,,,0,cancelled,superseded by 62728148
 2026-12-05 23:15,wirecomp,oop_sym,2f66134,62728147,g8,oop_sym,,,0,submitted,vs DEDUPF5E32 regular
 2026-12-05 23:15,wirecomp,oop_sym,2f66134,62728148,g16,oop_sym,,,0,submitted,vs DEDUPF5E32 regular
+2026-12-05 23:17,wirecomp,oop_sym,2f66134,62728064,g8:4096:32,dedupf5e32,2.730,0.000,8,ok,smoke keep
+2026-12-05 23:17,wirecomp,oop_sym,2f66134,62728064,g8:4096:32,oop_sym,180.010,61.085,8,fail_numerics,ratio=0.501 authentic; OOP-symheap same ~61% class
+2026-12-05 23:17,wirecomp,oop_sym,2f66134,62728147,g8,oop_sym,,,0,cancelled,redundant after smoke ~61%
+2026-12-05 23:17,wirecomp,oop_sym,2f66134,62728148,g16,oop_sym,,,0,cancelled,redundant after smoke ~61%
+2026-12-05 23:17,wirecomp,STATUS,oop_sym,FAIL_NUM,g8,still_fixing,0.501,61.1,8,fail_numerics,in-place+scales-first+align4k+dual+oopsym all ~61%
+2026-12-05 23:18,wirecomp,recvquiet,a870c47,-,code,recvquiet,,,0,coded,receiver nvshmem_quiet before return dequant
