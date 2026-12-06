@@ -459,3 +459,9 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:48,wirecomp,wirecomp12,1a7dbdc,62729636,build,wirecomp12,,,0,building,peer-slab dequant+short fused
 2026-12-05 22:48,wirecomp,wirecomp12,1a7dbdc,62729637,g8:4096:32,wirecomp12,,,0,submitted,afterok debug
 2026-12-05 22:48,wirecomp,wirecomp12,1a7dbdc,62729638,g16:4096:32,wirecomp12,,,0,submitted,afterok regular
+2026-12-05 22:50,wirecomp,checksum,7f3c76a,62729439,build,checksum,,,0,cancelled,peer cancel-storm mid-cmake; bin never produced
+2026-12-05 22:50,wirecomp,checksum,7f3c76a,62729440,g8:4096:32,checksum,,,0,cancelled,dep on cancelled build
+2026-12-05 22:50,wirecomp,checksum,7f3c76a,62729695,build,checksum,,,0,cancelled,bt-chk-* rename storm; resubmit as wirechk
+2026-12-05 22:51,wirecomp,checksum,7f3c76a,62729729,build,wirechk,,,0,submitted,bt-wirechk-bld (distinct name vs cancel storm)
+2026-12-05 22:51,wirecomp,checksum,7f3c76a,62729730,g8:4096:32,wirechk,,,0,submitted,afterok vs DEDUPF5E32; harvest WIRE_CHK
+2026-12-05 22:51,wirecomp,STATUS,checksum,PENDING,g8,wirechk_rebuild,,,0,running,cancel storm dodged via rename; diagnose CXI vs decode
