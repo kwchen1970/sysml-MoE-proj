@@ -211,3 +211,9 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:18,wirecomp,sp_oob,21031f1,62726201,gate,wirecomp_sp_oob,,,0,submitted,SEGV RCA fix: contiguous scales+fused put+payloadFitsWindow
 2026-12-05 21:18,wirecomp,sp_oob,21031f1,62726202,g8:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32
 2026-12-05 21:18,wirecomp,sp_oob,21031f1,62726203,g16:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32
+2026-12-05 21:19,wirecomp,wcretfix,2e0cb8f,62726201,gate,wcretfix,,,0,cancelled,mis-aimed FULLPUT vs FUSE5 — cancelled
+2026-12-05 21:19,wirecomp,wcretfix,2e0cb8f,62726202,g8,wcretfix,,,0,cancelled,mis-aimed FULLPUT vs FUSE5
+2026-12-05 21:19,wirecomp,wcretfix,2e0cb8f,62726203,g16,wcretfix,,,0,cancelled,mis-aimed FULLPUT vs FUSE5
+2026-12-05 21:20,wirecomp,sp_oob,21031f1,62726234,g1/g4:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32 SEGV-RCA fused+contiguous-scales
+2026-12-05 21:20,wirecomp,sp_oob,21031f1,62726236,g8:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32
+2026-12-05 21:20,wirecomp,sp_oob,21031f1,62726237,g16:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32
