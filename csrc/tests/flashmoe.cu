@@ -585,20 +585,14 @@ void kickstart(const Options& opts) {
       }
     }
   };
-  // Record only the initial correctness launch. Timed repeats run after disabling tracing.
-#if FLASHMOE_PROJECT_TRACE
-  {
-    flashmoe::project_trace::Capture capture(blocks, epRank, world, opts.E);
-    flashMK(moeContext.topo, 1);
-    CHECK_CUDA(cudaPeekAtLastError());
-    capture.export_csv(stream);
-  }
-#else
+  // [moe_work patch] v2 trace protocol, as on main: the correctness launch is never traced;
+  // one ordinary launch is recorded AFTER warmup/timing (see below).
+#if !FLASHMOE_PROJECT_TRACE
   if (std::getenv("FLASHMOE_TRACE_PREFIX"))
     throw std::runtime_error("Trace requested from an uninstrumented build; use -DFLASHMOE_PROJECT_TRACE=ON");
+#endif
   flashMK(moeContext.topo, 1);
   CHECK_CUDA(cudaPeekAtLastError());
-#endif
   // check correctness
   using ActType = flashmoe::ActivationType<AccumType, act>::AT;
   reference<Config, mt, GEMM0Sz, GEMM1Sz, ActType, AccumType>(moeContext.tokenIndices, tokens,
@@ -615,6 +609,10 @@ void kickstart(const Options& opts) {
   exec.sync();
   // calculate error percentage
   const auto ep =  (1.0 - (static_cast<double>(num_matches()) / static_cast<double>(tC.TotalSize()))) * 100;
+#if FLASHMOE_PROJECT_TRACE
+  // Reserve recording storage before warmup without enabling recording.
+  flashmoe::project_trace::Capture capture(blocks, epRank, world, opts.E);
+#endif
   cudaEvent_t start, stop;
   CHECK_CUDA(cudaEventCreate(&start));
   CHECK_CUDA(cudaEventCreate(&stop));
@@ -672,6 +670,16 @@ void kickstart(const Options& opts) {
   cudaDeviceProp prop{};
   CHECK_CUDA(cudaGetDeviceProperties(&prop, devId)); // Get properties for current rank
   const auto sms = "sm_" + std::to_string(Arch / 10);
+#if FLASHMOE_PROJECT_TRACE
+  if (capture.requested()) {
+    // [moe_work patch] single ordinary launch after warmup/timing, outside measured latency.
+    capture.start(stream);
+    MPI_Barrier(MPI_COMM_WORLD);
+    flashMK(moeContext.topo, 1);
+    CHECK_CUDA(cudaPeekAtLastError());
+    capture.export_csv(stream);
+  }
+#endif
   printf("%d, %s, %lu, %lu, %lu, %lu, %lu, %f, %lf, %lu, %s, %s, %s, %s, %d, %d, %d, %d, %d, %d, %d, %d, %d, %.1e, %.1e, %d, %d, %d, %lf\n",
          epRank, es, opts.S, opts.H, opts.I, opts.E, opts.k, m_time_ms, ep, opts.EC, prop.name, sms.c_str(),
          kernelTopo == flashmoe::Topology::MIXED ? "MultiNode" : "SingleNode",
