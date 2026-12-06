@@ -119,3 +119,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 17:03,wirecomp,wirecomp6,741f04e,62722200,g8:4096:32,wirecomp6,190.499,61.355,3,fail_numerics,both hops short puts
 2026-12-05 17:03,wirecomp,wirecomp6r,741f04e,62722201,g8:4096:32,fuse5,3.034,0.000,3,ok,return-only SHORT put breaks
 2026-12-05 17:03,wirecomp,wirecomp6r,741f04e,62722201,g8:4096:32,wirecomp6r,190.407,61.852,3,fail_numerics,return-only SHORT put breaks
+2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722437,g1/g4:4096:32,wirecomp7,,,0,submitted,short-return gate
+2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722439,g8:4096/8192/16384:32,wirecomp7,,,0,submitted,short-return vs DEDUPF5E32 REPS=5
+2026-12-05 20:08,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,wirecomp7,,,0,submitted,short-return vs DEDUPF5E32 REPS=5

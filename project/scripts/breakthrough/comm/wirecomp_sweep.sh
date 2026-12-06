@@ -4,7 +4,7 @@
 #SBATCH --gpus-per-node=4
 #SBATCH --gpu-bind=none
 #SBATCH --export=ALL
-# Paired FUSE5 vs wirecomp1 timing. CASES="g8:4096:32 g8:16384:32 g16:4096:32" REPS=6
+# Paired keep (DEDUPF5E32) vs wirecomp timing. CASES="g8:4096:32 g8:16384:32 g16:4096:32" REPS=6
 set -uo pipefail
 BT=/pscratch/sd/r/rmf253/moe-exp/bt
 OUT=$BT/comm/out/wirecomp-${SLURM_JOB_ID}
@@ -39,6 +39,16 @@ for c in $CASES; do
            if (n) printf "WIRE,%s,%s,r%d,lat_ms=%.4f,err=%.3f,ranks=%d\n", v,c,r,s/n,e,n;
            else print "WIRE_FAIL," v "," c "," r
          }' "$log"
+      if [[ "$v" == wirecomp1 ]]; then
+        awk -F, -v c="$c" -v r="$r" '
+          \$1=="WIRE_BYTES" {
+            split(\$2,a,"="); split(\$3,b,"="); split(\$4,p,"="); split(\$5,f,"="); split(\$6,ratio,"=");
+            n++; pb+=p[2]; fb+=f[2]; if(ratio[2]+0>mr) mr=ratio[2]+0; np+=b[2];
+          }
+          END {
+            if(n) printf "BYTES,%s,r%d,ranks=%d,nPuts=%.0f,putBytes=%.0f,fullBytes=%.0f,ratio_max=%.4f\n", c,r,n,np/n,pb/n,fb/n,mr;
+          }' "$log"
+      fi
     done
   done
 done
