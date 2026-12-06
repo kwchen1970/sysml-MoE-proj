@@ -237,7 +237,8 @@ namespace flashmoe::moe
       ctx.gTqHeads,
       ctx.tQ,
       ctx.pTq,
-      ctx.tileSync
+      ctx.tileSync,
+      ctx.f8.pairM0
     };
     using AccumType = Config::AccumType;
     using GEMM0Act = ActivationType<AccumType, a>::AT;

@@ -7,6 +7,7 @@
 
 #include "infra/bitset.cuh"
 #include "infra/dedup_params.cuh"
+#include "infra/fuse8_params.cuh"
 #include "infra/packed.cuh"
 #include "infra/signal.cuh"
 #include "infra/structures.cuh"
@@ -52,6 +53,7 @@ namespace flashmoe {
     const uint16_t myPE = 0;
     const Topology topo = Topology::MIXED;
     const dedup::Params dd{};
+    const fuse8::Params f8{};
   };
 
   struct GateContext {

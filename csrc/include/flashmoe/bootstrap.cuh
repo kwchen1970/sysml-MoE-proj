@@ -25,6 +25,7 @@
 #include "infra/signal.cuh"
 #include "infra/heap.cuh"
 #include "infra/dedup_params.cuh"
+#include "infra/fuse8_params.cuh"
 
 #if !defined(CHECK_CUDA)
 #  define CHECK_CUDA(e)                                      \
@@ -410,6 +411,25 @@ namespace flashmoe {
         }
       }
     }
+    fuse8::Params f8p{};
+    {
+      const char* f8Env = std::getenv("FLASHMOE_F8");
+      const int mode = f8Env ? std::atoi(f8Env) : 0;
+      // Phase A/B only on single-node NVLink worlds (world <= 4).
+      if (mode > 0 && args.topo == Topology::NVLINK_ONLY && args.epWorld > 1 && args.epWorld <= 4) {
+        f8p.mode = static_cast<uint16_t>(mode > 2 ? 2 : mode);
+        f8p.enabled = 1;
+        if (f8p.mode >= 2) {
+          const size_t aElems = static_cast<size_t>(args.numLocalExperts) * 2u * roundEC * args.tokenDim;
+          const size_t cElems = static_cast<size_t>(args.numLocalExperts) * 2u * roundEC * args.ffnIntermediateSize;
+          CHECK_CUDA(cudaMallocAsync(&f8p.gatherA, aElems * args.elementBytes, stream));
+          CHECK_CUDA(cudaMallocAsync(&f8p.gatherC, cElems * args.elementBytes, stream));
+          CHECK_CUDA(cudaMallocAsync(&f8p.pairM0, sizeof(uint16_t) * args.numLocalExperts, stream));
+          CHECK_CUDA(cudaMemsetAsync(f8p.pairM0, 0, sizeof(uint16_t) * args.numLocalExperts, stream));
+        }
+      }
+    }
+
     CHECK_CUDA(cudaPeekAtLastError());
     expertParallelBookkeeping(expertToEpRank, epRankToGlobalRank, args.epWorld, args.myPE,
                               args.numExperts, args.numLocalExperts, sHeap, signals, pel, pli, eli, lxi, stream);
@@ -448,7 +468,8 @@ namespace flashmoe {
       .epRank = args.epRank,
       .myPE = args.myPE,
       .topo = args.topo,
-      .dd = ddp
+      .dd = ddp,
+      .f8 = f8p
     };
   }
 
@@ -563,6 +584,11 @@ namespace flashmoe {
       nvshmem_free(ctx.dd.metaSend);
       nvshmem_free(ctx.dd.metaRecv);
       nvshmem_free(ctx.dd.sig);
+    }
+    if (ctx.f8.enabled) {
+      CHECK_CUDA(cudaFreeAsync(ctx.f8.gatherA, stream));
+      CHECK_CUDA(cudaFreeAsync(ctx.f8.gatherC, stream));
+      CHECK_CUDA(cudaFreeAsync(ctx.f8.pairM0, stream));
     }
     CHECK_CUDA(cudaPeekAtLastError());
   }

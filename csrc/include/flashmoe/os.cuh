@@ -56,6 +56,8 @@ namespace flashmoe::os
     bytes += sizeof(uint) * (subscriberCount / WARP_SIZE);
     bytes += sizeof(uint);
     bytes += sizeof(int) * E;
+    // BT-FUSE-8: per-local-expert ready/flush/stall (always reserved; unused when F8 off)
+    bytes += sizeof(uint) * nLx * 3;
     return bytes;
   }
   template <
@@ -126,6 +128,12 @@ namespace flashmoe::os
     auto* __restrict__ taskBound = reinterpret_cast<uint*>(workspace + offset);
     offset += sizeof(uint);
     auto* __restrict__ scratch = reinterpret_cast<uint*>(workspace + offset); // [E]
+    offset += sizeof(int) * E;
+    auto* __restrict__ f8Ready = reinterpret_cast<uint*>(workspace + offset);
+    offset += sizeof(uint) * nLx;
+    auto* __restrict__ f8Flush = reinterpret_cast<uint*>(workspace + offset);
+    offset += sizeof(uint) * nLx;
+    auto* __restrict__ f8Stall = reinterpret_cast<uint*>(workspace + offset);
 
     const auto* __restrict__ geL = ctx.eli;
     const auto* __restrict__ gpL = ctx.pli;
@@ -240,6 +248,11 @@ namespace flashmoe::os
     for (uint i = threadIdx.x; i < sBz; i += threads) {
       schedulerBitSet[i] = BitSet{0U};
     }
+    for (uint i = threadIdx.x; i < nLx; i += threads) {
+      f8Ready[i] = 0U;
+      f8Flush[i] = 0U;
+      f8Stall[i] = 0U;
+    }
     __syncthreads();
     // build arguments for scheduler and subscriber
     if (threadIdx.x / WARP_SIZE == 0) {
@@ -255,10 +268,14 @@ namespace flashmoe::os
     }
     else {
       const auto tIdx = threadIdx.x - WARP_SIZE;
+      auto f8 = ctx.f8;
+      f8.readyMask = f8Ready;
+      f8.flushState = f8Flush;
+      f8.stallCount = f8Stall;
       subscriber::Args args{
         ctx.signals, ctx.tQ, ctx.GEMM0Staging, senseBitset, subVisitedSet, interrupt, tQHeads,
         pL, lX, eL, status, taskBound, ctx.world, ctx.nLx, static_cast<uint>(ctx.nLx * ctx.world),
-        ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber
+        ctx.epRank, ecTilesM * bM, E, I, tIdx, tilesN0, tilesN1, ecTilesM, stateNumber, f8
       };
       subscriber::start<topo, subscriberCount, bM, ElementC>(symHeap, args, fSbSL);
     }

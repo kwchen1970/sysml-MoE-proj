@@ -1,0 +1,27 @@
+#ifndef FLASHMOE_FUSE8_PARAMS_CUH
+#define FLASHMOE_FUSE8_PARAMS_CUH
+#include <cstdint>
+#include <cuda/std/cstddef>
+
+// BT-FUSE-8: multi-peer weight batching on NVLINK_ONLY (world <= 4).
+// Mode 1 = Phase A delay-enqueue until all local peers' dispatch flags for an expert are ready.
+// Mode 2 = Phase A + Phase B gathered-A (pair peer slabs into one M-tile; weights stream once).
+namespace flashmoe::fuse8 {
+  // Subscriber sweep iterations to wait before flushing a partially-ready expert.
+  constexpr uint32_t STALL_LIMIT = 48u;
+
+  // isPeerRemote encoding for gathered GEMM0 tiles (NVLINK_ONLY only).
+  constexpr uint8_t GATHERED = 2;
+
+  struct Params {
+    cuda::std::byte* gatherA = nullptr;   // [nLx, 2 * roundEC, H]
+    cuda::std::byte* gatherC = nullptr;   // [nLx, 2 * roundEC, I]
+    uint32_t* readyMask = nullptr;        // [nLx] bit i => peer i arrived (device, OS-visible)
+    uint32_t* flushState = nullptr;       // [nLx] 0=waiting, 1=flushed
+    uint32_t* stallCount = nullptr;       // [nLx]
+    uint16_t* pairM0 = nullptr;           // [nLx] padded M of first half when gathered; 0 otherwise
+    uint16_t mode = 0;                    // 0 off, 1 Phase A, 2 Phase A+B
+    uint16_t enabled = 0;
+  };
+}
+#endif // FLASHMOE_FUSE8_PARAMS_CUH

@@ -14,6 +14,7 @@
 #include "infra/atomics.cuh"
 #include "infra/bitset.cuh"
 #include "infra/dq.cuh"
+#include "infra/fuse8_params.cuh"
 #include "infra/heap.cuh"
 #include "infra/signal.cuh"
 #include "infra/structures.cuh"
@@ -47,6 +48,7 @@ namespace flashmoe::subscriber
     const uint ecSignalCount;
     const uint16_t tIdx;
     const uint8_t stateNumber;
+    const fuse8::Params f8;
 
     __device__ __forceinline__
     Args(uint64_t* const& _signals, Task* const& tq,
@@ -65,7 +67,7 @@ namespace flashmoe::subscriber
          const int& epRank_, const uint& roundEC_, const int& experts_,
          const int& ffn_i_size,
          const uint& tid_, const int& tilesN0_, const int& tilesN1_, const int& eCTilesM_,
-         const uint16_t& sNo) :
+         const uint16_t& sNo, const fuse8::Params& f8_ = {}) :
       flags(_signals),
       tQ(tq + tid_),
       GEMM0Staging(gemm0Staging),
@@ -85,7 +87,8 @@ namespace flashmoe::subscriber
       E(experts_), I(ffn_i_size),
       tilesN0(tilesN0_), tilesN1(tilesN1_), ecTilesM(eCTilesM_), ecSignalCount(ecTilesM * tilesN1),
       tIdx(tid_),
-      stateNumber(sNo) {
+      stateNumber(sNo),
+      f8(f8_) {
     }
   };
 
@@ -215,6 +218,112 @@ namespace flashmoe::subscriber
     }
   }
 
+  /// Enqueue GEMM0 for one NVLink peer slab (stock Decoder path).
+  template <int subscriberCount, int bM, typename Element>
+  __device__ __forceinline__
+  void enqueuePeerP2P(const Args& args, const Heap& symHeap, const int peerIdx, const int myLocalExIdx,
+                      const unsigned routedTokens, const uint laneId, uint& ltQHead) {
+    constexpr Decoder<subscriberCount, PacketStage::initial, PeerConnectivity::p2p, bM, Element> fPd{};
+    const auto lXI = args.lX[myLocalExIdx];
+    const auto pLI = args.pL[peerIdx];
+    const auto* packet = symHeap.advance<0, 1>(peerIdx, myLocalExIdx);
+    Ingredients ingredients{};
+    ingredients.localExpertIdx = myLocalExIdx;
+    ingredients.expertIdx = lXI.expertIndex;
+    ingredients.taskType = TaskType::GEMM0;
+    ingredients.peerIdx = pLI.pe;
+    ingredients.M = cute::ceil_div(routedTokens, bM) * bM;
+    ingredients.stash = peerIdx;
+    ingredients.isPeerRemote = 0;
+    auto* nFlags = pLI.remoteSFlags + args.gfSfC + lXI.expertIndex * args.ecTilesM;
+    fPd(args, symHeap, pLI.remoteSHeap, ingredients, nFlags, packet, routedTokens, peerIdx, laneId, ltQHead);
+  }
+
+  /// Phase B: gather two peer A slabs into one M-tile; weights stream once through GEMM0.
+  template <int subscriberCount, int bM, typename Element>
+  __device__ __forceinline__
+  void enqueueGatheredPair(const Args& args, const Heap& symHeap,
+                           const int peer0, const int peer1, const int myLocalExIdx,
+                           const unsigned tokens0, const unsigned tokens1,
+                           const uint laneId, uint& ltQHead) {
+    const auto lXI = args.lX[myLocalExIdx];
+    const auto p0 = args.pL[peer0];
+    const auto p1 = args.pL[peer1];
+    const auto M0 = cute::ceil_div(tokens0, bM) * bM;
+    const auto M1 = cute::ceil_div(tokens1, bM) * bM;
+    const auto M = M0 + M1;
+    const auto* pkt0 = symHeap.advance<0, 1>(peer0, myLocalExIdx);
+    const auto* pkt1 = symHeap.advance<0, 1>(peer1, myLocalExIdx);
+    // Row bytes = elementBytes * tokenDim (Heap token stride).
+    const size_t rowBytesA = symHeap.advanceOffset<0, 1>(0, 0, 1) - symHeap.advanceOffset<0, 1>(0, 0, 0);
+    const size_t expertABytes = static_cast<size_t>(2u) * args.roundEC * rowBytesA;
+    const size_t expertCBytes = static_cast<size_t>(2u) * args.roundEC *
+      (static_cast<size_t>(sizeof(Element)) * args.I);
+    auto* gA = args.f8.gatherA + static_cast<size_t>(myLocalExIdx) * expertABytes;
+    auto* gC = args.f8.gatherC + static_cast<size_t>(myLocalExIdx) * expertCBytes;
+    const unsigned nEl = static_cast<unsigned>(rowBytesA / sizeof(Element));
+    // Warp-striped copy of A rows into contiguous gather buffer (pad rows left untouched).
+    for (unsigned r = laneId; r < tokens0; r += WARP_SIZE) {
+      const auto* src = reinterpret_cast<const Element*>(
+        reinterpret_cast<const cuda::std::byte*>(pkt0) + static_cast<size_t>(r) * rowBytesA);
+      auto* dst = reinterpret_cast<Element*>(gA + static_cast<size_t>(r) * rowBytesA);
+      for (unsigned c = 0; c < nEl; ++c) dst[c] = src[c];
+    }
+    for (unsigned r = laneId; r < tokens1; r += WARP_SIZE) {
+      const auto* src = reinterpret_cast<const Element*>(
+        reinterpret_cast<const cuda::std::byte*>(pkt1) + static_cast<size_t>(r) * rowBytesA);
+      auto* dst = reinterpret_cast<Element*>(gA + (static_cast<size_t>(M0) + r) * rowBytesA);
+      for (unsigned c = 0; c < nEl; ++c) dst[c] = src[c];
+    }
+    __syncwarp();
+    if (laneId == 0 && args.f8.pairM0 != nullptr) {
+      args.f8.pairM0[myLocalExIdx] = static_cast<uint16_t>(M0);
+    }
+    __syncwarp();
+
+    // Decode GEMM0 tiles over combined M; each row carries that half's peer bookkeeping.
+    const auto qIdx = DQ::sNext<DQType::stride, subscriberCount>(ltQHead);
+    const auto fTilesM = M / bM;
+    const auto wT = fTilesM * args.tilesN0;
+    const auto fS = wT / WARP_SIZE + (laneId < wT % WARP_SIZE);
+    for (int i = 0; i < static_cast<int>(fS); ++i) {
+      const auto tileIdx = laneId + i * WARP_SIZE;
+      const auto rowIdx = tileIdx / args.tilesN0;
+      const bool half1 = rowIdx >= (M0 / bM);
+      const auto localRow = half1 ? rowIdx - (M0 / bM) : rowIdx;
+      const auto peer = half1 ? peer1 : peer0;
+      const auto& pLI = half1 ? p1 : p0;
+      const auto tokens = half1 ? tokens1 : tokens0;
+      const auto halfM = half1 ? M1 : M0;
+      const auto sO = args.ecTilesM * (peer * args.nLx + myLocalExIdx);
+      cuda::std::array<cuda::std::byte*, GEMMs> taskResults{};
+      taskResults[0] = gC;
+      auto* rcData = pLI.remoteSHeap + symHeap.advanceOffset<1, 1>(args.epRank, myLocalExIdx);
+      taskResults[1] = rcData;
+      auto* nFlags = pLI.remoteSFlags + args.gfSfC + lXI.expertIndex * args.ecTilesM;
+      Ingredients ingredients{};
+      ingredients.localExpertIdx = myLocalExIdx;
+      ingredients.expertIdx = lXI.expertIndex;
+      ingredients.taskType = TaskType::GEMM0;
+      ingredients.peerIdx = pLI.pe;
+      ingredients.M = M;
+      ingredients.stash = static_cast<uint16_t>(peer);
+      ingredients.isPeerRemote = fuse8::GATHERED;
+      ingredients.tileSize = bM;
+      if (localRow + 1 == halfM / bM && (tokens % bM) != 0) {
+        ingredients.tileSize = static_cast<uint16_t>(tokens % bM);
+      }
+      args.tQ[DQ::next<DQType::stride, subscriberCount>(qIdx, i)] = Task{
+        ingredients, gA, taskResults, rcData, nFlags + localRow, sO + localRow, tileIdx
+      };
+    }
+    if (fS) {
+      ltQHead += fS;
+      cuda::atomic_ref<unsigned int, cuda::thread_scope_block> tqh{*args.tQHead};
+      cuda::std::ignore = tqh.fetch_add(fS, cuda::memory_order_release);
+    }
+  }
+
   template <
     SubscriberStage s,
     Topology topo,
@@ -239,6 +348,8 @@ namespace flashmoe::subscriber
       constexpr int bSw = sizeof(uint) * 8U;
       const auto laneId = args.tIdx % WARP_SIZE;
       const auto warpId = args.tIdx / WARP_SIZE;
+      const bool f8Delay = args.f8.enabled && args.f8.mode >= 1 && topo == Topology::NVLINK_ONLY
+        && args.world > 1 && args.world <= 4;
       for (int i = 0; i < stageLength; ++i) {
         // note we do not need to check sense bits here because it is guaranteed that
         // every mailbox covered here will always be updated per epoch by every process in the world.
@@ -252,6 +363,7 @@ namespace flashmoe::subscriber
         const auto flagIdx = peerIdx * args.nLx + myLocalExIdx;
         const auto pLI = args.pL[peerIdx];
         uint64_t signal = SignalConstants::ground;
+        bool newlyReady = false;
         if (laneId == 0) {
           auto visitedSet = bitSet[warpId + vSIdx * sNW];
           if (!visitedSet.get(vIdx)) {
@@ -264,6 +376,7 @@ namespace flashmoe::subscriber
                 // self-correct the termination bound
                 sTB(args, peerIdx, sigPayload.totalTilesM);
                 visitedSet.set(vIdx);
+                newlyReady = true;
 
                 // enforce memory consistency of expected packet
                 cuda::atomic_thread_fence(cuda::memory_order_acquire, cuda::thread_scope_system);
@@ -297,6 +410,7 @@ namespace flashmoe::subscriber
                 sTB(args, peerIdx);
                 // set visited bit
                 visitedSet.set(vIdx);
+                newlyReady = true;
               }
             }
             else {
@@ -307,11 +421,13 @@ namespace flashmoe::subscriber
               if (sigPayload.stateNumber == currentStateNumber) {
                 sTB(args, peerIdx, sigPayload.totalTilesM);
                 visitedSet.set(vIdx);
+                newlyReady = true;
               }
               else if (sbs::ahead(sigPayload.stateNumber, currentStateNumber)) {
                 sTB(args, peerIdx);
                 // set visited bit
                 visitedSet.set(vIdx);
+                newlyReady = true;
               }
             }
             // update state
@@ -321,11 +437,24 @@ namespace flashmoe::subscriber
         __syncwarp();
         // broadcast received signal from leader to others
         signal = __shfl_sync(0xffffffff, signal, 0);
+        newlyReady = __shfl_sync(0xffffffff, newlyReady, 0);
         const auto sigPayload = cuda::std::bit_cast<SignalPayload<PacketStage::initial>>(signal);
         const bool expected = sigPayload.stateNumber == currentStateNumber;
         const bool ahead = sbs::ahead(sigPayload.stateNumber, currentStateNumber);
         pending -= (expected || ahead)? 1 : 0;
-        if (expected && sigPayload.routedTokens > 0) {
+        if (f8Delay && newlyReady) {
+          if (laneId == 0) {
+            atomicOr(args.f8.readyMask + myLocalExIdx, 1u << peerIdx);
+          }
+          __syncwarp();
+          // Late arrival after this expert was already flushed: enqueue immediately.
+          const bool flushed = args.f8.flushState[myLocalExIdx] != 0;
+          if (flushed && expected && sigPayload.routedTokens > 0) {
+            enqueuePeerP2P<subscriberCount, bM, Element>(args, symHeap, peerIdx, myLocalExIdx,
+              sigPayload.routedTokens, laneId, ltQHead);
+          }
+        }
+        else if (expected && sigPayload.routedTokens > 0) {
           const auto lXI = args.lX[myLocalExIdx];
           const auto* packet = symHeap.advance<0, 1>(peerIdx, myLocalExIdx);
 
@@ -352,6 +481,76 @@ namespace flashmoe::subscriber
             ingredients.isPeerRemote = 0;
             fPd(args, symHeap, pLI.remoteSHeap, ingredients, nFlags, packet,
                 sigPayload.routedTokens, peerIdx, laneId, ltQHead);
+          }
+        }
+      }
+
+      // BT-FUSE-8 Phase A/B: flush experts whose NVLink peers are all ready (or stall fallback).
+      if (f8Delay) {
+        const uint allMask = (1u << args.world) - 1u;
+        for (int e = warpId; e < args.nLx; e += sNW) {
+          uint doFlush = 0;
+          if (laneId == 0) {
+            const uint mask = args.f8.readyMask[e];
+            if (args.f8.flushState[e] == 0 && mask != 0) {
+              const bool allReady = mask == allMask;
+              const bool timedOut = (++args.f8.stallCount[e]) > fuse8::STALL_LIMIT;
+              if (allReady || timedOut) {
+                if (atomicCAS(args.f8.flushState + e, 0u, 1u) == 0u) {
+                  doFlush = 1;
+                }
+              }
+            }
+          }
+          doFlush = __shfl_sync(0xffffffff, doFlush, 0);
+          if (!doFlush) {
+            continue;
+          }
+          // Collect peers with tokens; optionally pair-gather at E>=128 (Phase B).
+          unsigned tok[4] = {};
+          int peersWithTok[4] = {};
+          int nTokPeers = 0;
+          for (int p = 0; p < args.world; ++p) {
+            if (!(args.f8.readyMask[e] & (1u << p))) {
+              continue;
+            }
+            const auto flagIdx = p * args.nLx + e;
+            cuda::atomic_ref<uint64_t, cuda::thread_scope_system> f{*(flags + flagIdx)};
+            uint64_t signal = SignalConstants::ground;
+            if (laneId == 0) {
+              signal = f.load(cuda::memory_order::acquire);
+            }
+            signal = __shfl_sync(0xffffffff, signal, 0);
+            const auto sp = cuda::std::bit_cast<SignalPayload<PacketStage::initial>>(signal);
+            if (sp.stateNumber == currentStateNumber && sp.routedTokens > 0) {
+              if (nTokPeers < 4) {
+                peersWithTok[nTokPeers] = p;
+                tok[nTokPeers] = sp.routedTokens;
+                ++nTokPeers;
+              }
+            }
+          }
+          const bool doGather = args.f8.mode >= 2 && args.E >= 128 && args.f8.gatherA != nullptr
+            && nTokPeers >= 2;
+          if (doGather) {
+            // Pair (0,1), (2,3), ...; leftover solo.
+            int i = 0;
+            while (i + 1 < nTokPeers) {
+              enqueueGatheredPair<subscriberCount, bM, Element>(
+                args, symHeap, peersWithTok[i], peersWithTok[i + 1], e,
+                tok[i], tok[i + 1], laneId, ltQHead);
+              i += 2;
+            }
+            if (i < nTokPeers) {
+              enqueuePeerP2P<subscriberCount, bM, Element>(
+                args, symHeap, peersWithTok[i], e, tok[i], laneId, ltQHead);
+            }
+          }
+          else {
+            for (int i = 0; i < nTokPeers; ++i) {
+              enqueuePeerP2P<subscriberCount, bM, Element>(
+                args, symHeap, peersWithTok[i], e, tok[i], laneId, ltQHead);
+            }
           }
         }
       }

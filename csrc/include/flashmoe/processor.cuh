@@ -13,6 +13,7 @@
 #include "combine.cuh" //  combine function
 #include "infra/bitset.cuh"
 #include "infra/constants.cuh"
+#include "infra/fuse8_params.cuh"
 #include "infra/packed.cuh"
 #include "infra/signal.cuh"
 #include "infra/task.cuh"
@@ -174,6 +175,7 @@ namespace flashmoe::processor
     Task* const tQ = nullptr;
     Task* const ptQ = nullptr;
     unsigned int* const tQS = nullptr;
+    const uint16_t* const fuse8M0 = nullptr; // BT-FUSE-8 Phase B: per-local-expert M0 when gathered
 
     ProcessorArgs() = default;
     __device__ __forceinline__
@@ -182,8 +184,10 @@ namespace flashmoe::processor
                   unsigned int* const& tqh,
                   Task* const& tq,
                   Task* const& ptq,
-                  unsigned int* const& tqs) :
-      sQ(sq), pDB(reinterpret_cast<uint64_t*>(pdb)), tQH(tqh), tQ(tq), ptQ(ptq), tQS(tqs) {
+                  unsigned int* const& tqs,
+                  const uint16_t* const& fuse8M0_ = nullptr) :
+      sQ(sq), pDB(reinterpret_cast<uint64_t*>(pdb)), tQH(tqh), tQ(tq), ptQ(ptq), tQS(tqs),
+      fuse8M0(fuse8M0_) {
     }
   };
 
@@ -357,13 +361,62 @@ namespace flashmoe::processor
           }
           __syncthreads();
           if (enqueue) {
-            const auto offset = tilesN1 * (task.tileIdx / tilesN0);
             auto* __restrict__ tQ = pA.ptQ + (task.syncIdx * tilesN1);
-            if (topo == Topology::MIXED && task.isPeerRemote()) {
+            // BT-FUSE-8 Phase B: gathered GEMM0 → peer-local GEMM1 halves (shared weight stream).
+            if (task.ingredients.isPeerRemote == fuse8::GATHERED) {
+              constexpr int bMG0 = cute::get<0>(typename TileGEMM0::TileShape{});
+              const auto gatheredRow = task.tileIdx / tilesN0;
+              const auto M0 = pA.fuse8M0 != nullptr ? pA.fuse8M0[task.localExpertIdx()] : 0u;
+              const auto tilesM0 = M0 / static_cast<uint>(bMG0);
+              const bool half1 = gatheredRow >= tilesM0;
+              const auto localRow = half1 ? gatheredRow - tilesM0 : gatheredRow;
+              const auto localM = half1 ? (task.M() - M0) : M0;
+              auto ingredients = task.ingredients;
+              ingredients.taskType = TaskType::GEMM1;
+              ingredients.M = localM;
+              ingredients.isPeerRemote = 0;
+              auto* gemm1A = task.cData[0] + (half1
+                ? static_cast<size_t>(M0) * static_cast<size_t>(I) * sizeof(Element)
+                : 0);
+              cuda::std::array<cuda::std::byte*, GEMMs> cData = task.cData;
+              cData[0] = gemm1A;
+              static_assert(sizeof(Task) % sizeof(uint4) == 0 && alignof(Task) % sizeof(uint4) == 0);
+              using TVT = cutlass::AlignedArray<uint4, sizeof(Task) / sizeof(uint4), alignof(Task)>;
+              auto* __restrict__ sTQ = static_cast<TVT*>(workspace);
+              for (int i = threadIdx.x; i < static_cast<int>(tilesN1); i += threads) {
+                const auto tvv = cuda::std::bit_cast<TVT>(
+                  Task{
+                    ingredients, gemm1A, cData, task.rcData,
+                    task.flags + i * flagColStride,
+                    task.syncIdx, localRow * tilesN1 + static_cast<uint>(i)
+                  });
+                sTQ[i] = tvv;
+              }
+              __syncthreads();
+              constexpr int nRows = sizeof(Task) / sizeof(uint4);
+              const uint numElems = tilesN1 * nRows;
+              auto gT = cute::make_tensor(cute::make_gmem_ptr(reinterpret_cast<uint4*>(tQ)),
+                                          cute::make_layout(cute::make_shape(tilesN1, nRows), cute::LayoutRight{}));
+              auto sT = cute::make_tensor(cute::make_smem_ptr(static_cast<uint4*>(workspace)),
+                                          cute::make_layout(cute::make_shape(tilesN1, nRows), cute::LayoutRight{}));
+              for (int i = threadIdx.x; i < static_cast<int>(numElems); i += threads) {
+                const auto rowIdx = i / nRows;
+                const auto colIdx = i % nRows;
+                gT(rowIdx, colIdx) = sT(rowIdx, colIdx);
+              }
+              __syncthreads();
+              if (!threadIdx.x) {
+                cuda::atomic_ref<uint, cuda::thread_scope_device> tqh{*(pA.tQH + task.syncIdx)};
+                cuda::std::ignore = tqh.fetch_add(tilesN1, cuda::memory_order_release);
+              }
+            }
+            else if (topo == Topology::MIXED && task.isPeerRemote()) {
+              const auto offset = tilesN1 * (task.tileIdx / tilesN0);
               notifyNext<PeerConnectivity::remote, threads>(workspace, task, tQ, tilesN1, flagColStride,
                 offset, pA.tQH);
             }
             else {
+              const auto offset = tilesN1 * (task.tileIdx / tilesN0);
               notifyNext<PeerConnectivity::p2p, threads>(workspace, task, tQ, tilesN1, flagColStride,
                 offset, pA.tQH);
             }
