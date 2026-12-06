@@ -143,4 +143,11 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724099,g8:4096:32,wirecomp8,,,0,fail_crash,segfault on srun — still fixing
 2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724100,g16:4096:32,keep,4.636,0.000,1,ok,
 2026-12-05 20:37,wirecomp,wirecomp8,2226d7a,62724100,g16:4096:32,wirecomp8,,,0,fail_crash,WIRE_FAIL — still fixing
-2026-12-05 20:41,wirecomp,wirecomp8k,?,62724542,g8:4096:32,wirecomp8k,,,0,submitted,next decode attempt vs DEDUPF5E32
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724542,g8:4096:32,keep,2.638,0.000,3,ok,align=4096 quiet+signal
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724542,g8:4096:32,wirecomp8k,,,0,fail_crash,SEGV all ranks; quiet path same as 2226d7a
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724543,g8:4096:32,keep,2.600,0.000,3,ok,dup g8 sweep
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724543,g8:4096:32,wirecomp8k,,,0,fail_crash,SEGV all ranks
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724544,g16:4096:32,keep,4.731,0.000,3,ok,
+2026-12-05 20:44,wirecomp,wirecomp8k,2425f59,62724544,g16:4096:32,wirecomp8k,,,0,fail_crash,SEGV all ranks; quiet+align4096 no fix
+2026-12-05 20:45,wirecomp,wirecomp9,b24014a,CANCEL,g8+g16,wirecomp9,,,0,cancelled,cancelled quiet-bin jobs 62724584/585/586 before SEGV
+2026-12-05 20:45,wirecomp,wirecomp9,b24014a,PENDING,g8+g16,wirecomp9,,,0,building,OOP+blocking putmem+signal; submit when BUILD_OK
