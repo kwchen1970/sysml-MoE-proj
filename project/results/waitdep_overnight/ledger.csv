@@ -465,3 +465,5 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:51,wirecomp,checksum,7f3c76a,62729729,build,wirechk,,,0,submitted,bt-wirechk-bld (distinct name vs cancel storm)
 2026-12-05 22:51,wirecomp,checksum,7f3c76a,62729730,g8:4096:32,wirechk,,,0,submitted,afterok vs DEDUPF5E32; harvest WIRE_CHK
 2026-12-05 22:51,wirecomp,STATUS,checksum,PENDING,g8,wirechk_rebuild,,,0,running,cancel storm dodged via rename; diagnose CXI vs decode
+2026-12-05 23:29,wirecomp,wirecomp12,1a7dbdc,62731384,build,wirecomp12,,,0,build_ok,peer-dequant+short-fused
+2026-12-05 23:29,wirecomp,wirecomp12,1a7dbdc,62731385,g8:4096:32,wirecomp12,201.091,3.670,3,fail_numerics,PEER FIX 61%→3.65% ratio=0.501; lat~200ms; residual>0.25
