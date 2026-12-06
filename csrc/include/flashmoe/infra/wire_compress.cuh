@@ -36,7 +36,9 @@ __host__ __device__ __forceinline__
 constexpr size_t payloadBytes(const unsigned nRows, const unsigned H) {
   const size_t raw = static_cast<size_t>(nRows) * static_cast<size_t>(H)
                    + static_cast<size_t>(nRows) * sizeof(float);
-  return (raw + 15u) & ~static_cast<size_t>(15);
+  // 64 B: CXI/Slingshot put lengths are happier at cache-line granularity;
+  // 16 B left some EC residues misaligned and correlated with ~63% isclose miss.
+  return (raw + 63u) & ~static_cast<size_t>(63);
 }
 
 __host__ __device__ __forceinline__

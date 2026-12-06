@@ -190,7 +190,11 @@ namespace flashmoe
             stateNumber
           };
           if (topo == Topology::MIXED && lI.isRemote) {
-            size_t putBytes = sizeof(VectorElement) * routedTokens * vH;
+            // Always transfer a full bf16-sized window. Wire format packs int8+scales
+            // into the prefix; the trailing bytes are unused padding. Shrinking the
+            // NVSHMEM put to payloadBytes() alone was a suspect for Slingshot/CXI
+            // corruption (~63% isclose miss with correct in-place codecs).
+            const size_t putBytes = sizeof(VectorElement) * routedTokens * vH;
             if constexpr (wire::enabled()) {
               auto* scaleScratch = reinterpret_cast<float*>(
                 workspace + rTCL<PEL>(E) + sizeof(int) * (E + world));
@@ -198,8 +202,6 @@ namespace flashmoe
                 reinterpret_cast<Element*>(peerHeap), scaleScratch,
                 static_cast<unsigned>(routedTokens), static_cast<unsigned>(H),
                 static_cast<unsigned>(threads));
-              putBytes = wire::payloadBytes(static_cast<unsigned>(routedTokens),
-                                            static_cast<unsigned>(H));
             }
             if (!threadIdx.x) {
               nvshmem_putmem_signal_nbi(
