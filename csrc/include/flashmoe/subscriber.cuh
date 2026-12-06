@@ -454,7 +454,14 @@ namespace flashmoe::subscriber
           }
           __syncwarp();
           // Late arrival after this expert was already flushed: enqueue immediately.
-          const bool flushed = args.f8.flushState[myLocalExIdx] != 0;
+          // Atomic load: a plain load can observe the epoch-clear line in L1 and miss the CAS.
+          uint32_t flushedWord = 0;
+          if (laneId == 0 && args.f8.flushState != nullptr) {
+            cuda::atomic_ref<uint32_t, cuda::thread_scope_device> fs{args.f8.flushState[myLocalExIdx]};
+            flushedWord = fs.load(cuda::memory_order_acquire);
+          }
+          flushedWord = __shfl_sync(0xffffffff, flushedWord, 0);
+          const bool flushed = flushedWord != 0;
           if (flushed && expected && sigPayload.routedTokens > 0) {
             enqueuePeerP2P<subscriberCount, bM, Element>(args, symHeap, peerIdx, myLocalExIdx,
               sigPayload.routedTokens, laneId, ltQHead);
@@ -524,15 +531,41 @@ namespace flashmoe::subscriber
     const auto laneId = args.tIdx % WARP_SIZE;
     const auto warpId = args.tIdx / WARP_SIZE;
     const auto currentStateNumber = static_cast<uint16_t>(args.stateNumber);
-    const uint allMask = (1u << args.world) - 1u;
     for (int e = warpId; e < args.nLx; e += sNW) {
+      // Decide from the dispatch flags themselves. readyMask is a cross-warp atomicOr
+      // whose plain load stays stale in L1, so a mask-based flush never fires and the
+      // kernel waits forever for GEMM0 tasks.
+      unsigned tok[4] = {};
+      int peersWithTok[4] = {};
+      int nTokPeers = 0;
+      int nSeen = 0;
+      const int nPeers = args.world < 4 ? args.world : 4;
+      for (int p = 0; p < nPeers; ++p) {
+        const auto flagIdx = p * args.nLx + e;
+        uint64_t signal = SignalConstants::ground;
+        if (laneId == 0) {
+          cuda::atomic_ref<uint64_t, cuda::thread_scope_system> f{*(flags + flagIdx)};
+          signal = f.load(cuda::memory_order_acquire);
+        }
+        signal = __shfl_sync(0xffffffff, signal, 0);
+        const auto sp = cuda::std::bit_cast<SignalPayload<PacketStage::initial>>(signal);
+        const bool expected = sp.stateNumber == currentStateNumber;
+        if (expected || sbs::ahead(sp.stateNumber, currentStateNumber)) {
+          ++nSeen;
+          if (expected && sp.routedTokens > 0) {
+            peersWithTok[nTokPeers] = p;
+            tok[nTokPeers] = sp.routedTokens;
+            ++nTokPeers;
+          }
+        }
+      }
       uint doFlush = 0;
-      if (laneId == 0) {
-        const uint mask = args.f8.readyMask[e];
-        if (args.f8.flushState[e] == 0 && mask != 0) {
-          const bool allReady = mask == allMask;
-          const bool timedOut = (++args.f8.stallCount[e]) > fuse8::STALL_LIMIT;
-          if (allReady || timedOut) {
+      if (laneId == 0 && args.f8.flushState != nullptr) {
+        cuda::atomic_ref<uint32_t, cuda::thread_scope_device> st{args.f8.flushState[e]};
+        if (st.load(cuda::memory_order_acquire) == 0 && nSeen > 0) {
+          const bool allReady = nSeen == nPeers;
+          const uint stalls = atomicAdd(args.f8.stallCount + e, 1u) + 1u;
+          if (allReady || stalls > fuse8::STALL_LIMIT) {
             if (atomicCAS(args.f8.flushState + e, 0u, 1u) == 0u) {
               doFlush = 1;
             }
@@ -542,29 +575,6 @@ namespace flashmoe::subscriber
       doFlush = __shfl_sync(0xffffffff, doFlush, 0);
       if (!doFlush) {
         continue;
-      }
-      unsigned tok[4] = {};
-      int peersWithTok[4] = {};
-      int nTokPeers = 0;
-      for (int p = 0; p < args.world; ++p) {
-        if (!(args.f8.readyMask[e] & (1u << p))) {
-          continue;
-        }
-        const auto flagIdx = p * args.nLx + e;
-        cuda::atomic_ref<uint64_t, cuda::thread_scope_system> f{*(flags + flagIdx)};
-        uint64_t signal = SignalConstants::ground;
-        if (laneId == 0) {
-          signal = f.load(cuda::memory_order::acquire);
-        }
-        signal = __shfl_sync(0xffffffff, signal, 0);
-        const auto sp = cuda::std::bit_cast<SignalPayload<PacketStage::initial>>(signal);
-        if (sp.stateNumber == currentStateNumber && sp.routedTokens > 0) {
-          if (nTokPeers < 4) {
-            peersWithTok[nTokPeers] = p;
-            tok[nTokPeers] = sp.routedTokens;
-            ++nTokPeers;
-          }
-        }
       }
       const bool doGather = args.f8.mode >= 2 && args.E >= 128 && args.f8.gatherA != nullptr
         && nTokPeers >= 2;
