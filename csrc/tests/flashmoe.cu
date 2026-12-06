@@ -635,6 +635,7 @@ void kickstart(const Options& opts) {
       cudaMemcpyDeviceToHost, stream));
     CHECK_CUDA(cudaStreamSynchronize(stream));
     uint extraBound = static_cast<uint>(numLocalExperts) * static_cast<uint>(world) * ecTilesM * (tilesN0 + tilesN1);
+    const uint retireSlack = static_cast<uint>(numLocalExperts) * static_cast<uint>(world) * tilesN1;
     const bool fuseCombine = kernelTopo == flashmoe::Topology::NVLINK_ONLY && world <= 1;
     if (!fuseCombine) {
       for (int c : hCounts) {
@@ -650,6 +651,8 @@ void kickstart(const Options& opts) {
     CHECK_CUDA(cudaMemcpyAsync(pipeBytes + offsetof(flashmoe::PipeState, moeOut), &outP, sizeof(outP),
       cudaMemcpyHostToDevice, stream));
     CHECK_CUDA(cudaMemcpyAsync(pipeBytes + offsetof(flashmoe::PipeState, extraBound), &extraBound, sizeof(extraBound),
+      cudaMemcpyHostToDevice, stream));
+    CHECK_CUDA(cudaMemcpyAsync(pipeBytes + offsetof(flashmoe::PipeState, retireSlack), &retireSlack, sizeof(retireSlack),
       cudaMemcpyHostToDevice, stream));
     const size_t tpsBytes = (sizeof(flashmoe::TPS) + sizeof(uint8_t)) * opts.E * static_cast<size_t>(roundEC);
     cuda::std::byte* savedIdx = nullptr;

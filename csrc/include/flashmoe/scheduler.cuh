@@ -568,7 +568,6 @@ namespace flashmoe::scheduler
     // more than that and every published task has completed. The task bound
     // stays above that count (job 62742638: scheduled 7680, bound 8192).
     uint pipePubAtAdmit = 0;
-    unsigned long long pipeQuietClk = 0;
     if constexpr (!Pipe2) {
       (void)pipe;
       (void)pipeDispatchBlocks;
@@ -576,7 +575,6 @@ namespace flashmoe::scheduler
       (void)pipeAdmitted;
       (void)pipeStartClk;
       (void)pipePubAtAdmit;
-      (void)pipeQuietClk;
     }
     if (!ranAffinity) while (scheduled < tTB || (Pipe2 && !pipeAdmitted)) {
       if constexpr (Pipe2) {
@@ -689,19 +687,15 @@ namespace flashmoe::scheduler
         if (pipeAdmitted && scheduled >= tTB) {
           break;
         }
+        // Job 62743779 retired during a transient published==completed gap
+        // (error ~99%). The real end, from 62742638, is the same equality with
+        // the bound only retireSlack above scheduled.
         uint doExit = 0;
-        if (threadIdx.x == 0 && pipeAdmitted && pipePubAtAdmit != 0 && trapPub > pipePubAtAdmit
-            && trapPub == trapDone && trapPub == scheduled && readyGemm == 0) {
-          const unsigned long long now = clock64();
-          if (pipeQuietClk == 0) {
-            pipeQuietClk = now;
-          }
-          else if (now - pipeQuietClk > 200000ull) {
-            doExit = 1;
-          }
-        }
-        else if (threadIdx.x == 0) {
-          pipeQuietClk = 0;
+        if (threadIdx.x == 0 && pipe != nullptr && pipeAdmitted && pipePubAtAdmit != 0
+            && trapPub > pipePubAtAdmit && trapPub == trapDone && trapPub == scheduled
+            && readyGemm == 0 && tTB >= scheduled
+            && (tTB - scheduled) <= pipe->retireSlack) {
+          doExit = 1;
         }
         doExit = __shfl_sync(0xffffffff, doExit, 0);
         if (doExit) {
