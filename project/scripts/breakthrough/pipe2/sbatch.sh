@@ -1,7 +1,9 @@
 #!/bin/bash
 #SBATCH -A m4999_g
 #SBATCH -C gpu
-#SBATCH -q m4999_g
+# Account m4999_g. The GPU debug QOS (sbatch -q debug) is what this account's
+# 2-node jobs actually run as; there is no Slurm QOS named m4999_g.
+#SBATCH -q debug
 #SBATCH --job-name=bt-pipe2
 #SBATCH -t 00:30:00
 #SBATCH -N 2
