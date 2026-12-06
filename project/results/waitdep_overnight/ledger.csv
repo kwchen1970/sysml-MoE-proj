@@ -305,3 +305,13 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:02,wirecomp,dualput,017aac0,62726875,g8,dualput,,,0,submitted,afterok dual build
 2026-12-05 22:02,wirecomp,dualput,017aac0,62726877,g16,dualput,,,0,submitted,afterok dual build
 2026-12-05 22:03,wirecomp,align4k,debbc2b,-,code,align4k,,,0,coded,PUT_ALIGN 4096 + zero pad; next after scf2/dual
+2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62725770,g8,wirecomp_sp_oob,,,0,cancelled,orig spoob Dependency-pending cancelled after build 62725757 COMPLETED
+2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62725771,g8,wirecomp_sp_oob,,,0,cancelled,orig spoob cancelled
+2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62725772,g16,wirecomp_sp_oob,,,0,cancelled,orig spoob cancelled
+2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62726305,g4:4096:32,wirecomp_sp_oob,1.538,0.000,1,gate_idle,nPuts=0 no remote; keep 1.585
+2026-12-05 21:40,wirecomp,wirecomp9c,ba2d2f4,62726358,g8:4096:32,dedupf5e32,2.766,0.000,2,ok,class proxy for sp_oob fused+contiguous
+2026-12-05 21:40,wirecomp,wirecomp9c,ba2d2f4,62726358,g8:4096:32,wirecomp9c,175.644,61.702,2,fail_numerics,ratio=0.501 putBytes~8.19M/16.34M; authentic short; ~63x slower
+2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62726880,g8,wirecomp_sp_oob,,,0,cancelled,scf2-spoob cancel storm
+2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62726882,g16,wirecomp_sp_oob,,,0,cancelled,scf2-spoob cancel storm
+2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62727028,g8:4096:32,wirecomp_sp_oob,,,0,submitted,afterok:62726849 vs DEDUPF5E32 REPS=3
+2026-12-05 21:40,wirecomp,wirecomp_sp_oob,21031f1,62727029,g16:4096:32,wirecomp_sp_oob,,,0,submitted,afterok:62726849 vs DEDUPF5E32 REPS=3
