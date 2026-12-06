@@ -129,3 +129,5 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726631,build,oop_sym,,,0,building,OOP sym-heap <0,0> + fused nbi
 2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726632,g8:4096/8192/16384,oop_sym,,,0,submitted,afterok build vs DEDUPF5E32
 2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726633,g16:4096:32,oop_sym,,,0,submitted,afterok build vs DEDUPF5E32
+2026-12-05 22:00,wirecomp,oop_sym,2f66134,62728064,g8:4096:32,keep,2.730,0.000,2,ok,DEDUPF5E32
+2026-12-05 22:00,wirecomp,oop_sym,2f66134,62728064,g8:4096:32,oop_sym,180.010,61.085,2,fail_numerics,ratio=0.501 err~61%
