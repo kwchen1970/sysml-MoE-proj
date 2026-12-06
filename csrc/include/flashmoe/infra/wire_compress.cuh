@@ -74,16 +74,14 @@ constexpr size_t payloadBytes(const unsigned nRows, const unsigned H) {
   return (raw + 63u) & ~static_cast<size_t>(63);
 }
 
-/// Split put + fence + signal (BT-COMM-7). Fused putmem_signal_nbi + short
-/// payloadBytes → ~61% err on CXI (wirecomp6r/7). Device nvshmem_quiet() after
-/// the NBI put segfaulted every rank (wirecomp8 @ 2226d7a) — use fence only.
-/// Blocking putmem covers OOP scratch reuse without quiet.
+/// Short return put helper.
+/// History: fused putmem_signal_nbi + in-place short put → ~61% err (wirecomp7).
+/// Separate signal_op (quiet or blocking putmem) → SEGV all ranks (8b/9 @ b24014a).
+/// This path: OOP pack + blocking fused putmem_signal (no signal_op).
 __device__ __forceinline__
 void putMemThenSignal(void* dst, const void* src, const size_t bytes,
                       uint64_t* sig, const uint64_t val, const int pe) {
-  // Blocking put: drains local src (OOP GEMM0 staging) before CTA reuses it.
-  nvshmem_putmem(dst, src, bytes, pe);
-  nvshmemx_signal_op(sig, val, NVSHMEM_SIGNAL_SET, pe);
+  nvshmem_putmem_signal(dst, src, bytes, sig, val, NVSHMEM_SIGNAL_SET, pe);
 }
 
 __host__ __device__ __forceinline__
