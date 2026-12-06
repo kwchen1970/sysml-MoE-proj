@@ -373,3 +373,12 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:01,wirecomp,wirecomp9c,ba2d2f4,62727574,g8:4096,wirecomp9c,,,0,cancelled,debug confirm cancelled; smoke 62726358 stands (~61%)
 2026-12-05 22:01,wirecomp,scales_first,30114a4,VERDICT,g8:4096:32,scales_first,174.141,61.213,2,NO_KEEP,ratio=0.501≪1 but err~61%>0.25; head-vs-trailer scale layout not CXI axis; next=dual-put (wirecomp10 017aac0) separate scales+int8 — not OOP quiet/blocking
 2026-12-05 22:01,wirecomp,wirecomp10,017aac0,NEXT,g8+g16,wirecomp10,,,0,proposed,NEXT DISTINCT LEVER: dual-put int8 nbi + scales signal/put; bin ready; peer jobs 62726875/877 queued
+2026-12-05 23:06,wirecomp,scales_first,30114a4,62726852,g8,scales_first,,,0,cancelled,redundant after smoke 62727234 ~61%
+2026-12-05 23:06,wirecomp,scales_first,30114a4,62726853,g16,scales_first,,,0,cancelled,redundant after smoke 62727234 ~61%
+2026-12-05 23:06,wirecomp,align4k,debbc2b,62727791,g8:4096:32,dedupf5e32,2.702,0.000,8,ok,smoke keep
+2026-12-05 23:06,wirecomp,align4k,debbc2b,62727791,g8:4096:32,align4k,197.813,61.873,8,fail_numerics,ratio=0.501 authentic; PUT_ALIGN=4096 does not fix CXI short-put
+2026-12-05 23:06,wirecomp,align4k,debbc2b,62727805,g8,align4k,,,0,cancelled,redundant after smoke ~61%
+2026-12-05 23:06,wirecomp,align4k,debbc2b,62727806,g16,align4k,,,0,cancelled,redundant after smoke ~61%
+2026-12-05 23:06,wirecomp,spoob,21031f1,62727982,g8,spoob,,,0,cancelled,known ~61% remasure
+2026-12-05 23:06,wirecomp,dualput,017aac0,62727981,g8,dualput,,,0,running,debug dual-put vs DEDUPF5E32
+2026-12-05 23:06,wirecomp,STATUS,align4k,FAIL_NUM,g8,still_fixing,0.501,61.9,8,fail_numerics,4KiB align no help; next dual+oopsym
