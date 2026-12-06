@@ -411,3 +411,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:17,wirecomp,oop_sym,2f66134,62728148,g16,oop_sym,,,0,cancelled,redundant after smoke ~61%
 2026-12-05 23:17,wirecomp,STATUS,oop_sym,FAIL_NUM,g8,still_fixing,0.501,61.1,8,fail_numerics,in-place+scales-first+align4k+dual+oopsym all ~61%
 2026-12-05 23:18,wirecomp,recvquiet,a870c47,-,code,recvquiet,,,0,coded,receiver nvshmem_quiet before return dequant
+2026-12-05 22:00,wirecomp,oop_sym,2f66134,62728064,g8:4096:32,keep,2.730,0.000,2,ok,DEDUPF5E32
+2026-12-05 22:00,wirecomp,oop_sym,2f66134,62728064,g8:4096:32,oop_sym,180.010,61.085,2,fail_numerics,ratio=0.501 short-put authentic; err~61% no_win
+2026-12-05 22:00,wirecomp,oop_sym,2f66134,62728147/148,g8/g16,cancelled,,,0,cancelled,peer queue churn
