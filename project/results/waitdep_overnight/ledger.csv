@@ -365,3 +365,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 23:00,wirecomp,scales_first,30114a4,62727573,g8d,scales_first,,,0,cancelled,redundant remasure after smoke ~61%
 2026-12-05 23:00,wirecomp,wirecomp9c,ba2d2f4,62727574,g8d,wirecomp9c,,,0,cancelled,known ~61% remasure
 2026-12-05 23:01,wirecomp,align4k,debbc2b,62727791,g8:4096:32,align4k,,,0,submitted,debug smoke vs DEDUPF5E32
+2026-12-05 23:01,wirecomp,align4k,debbc2b,62727467,g8,align4k,,,0,cancelled,afterok stuck despite build COMPLETED
+2026-12-05 23:01,wirecomp,align4k,debbc2b,62727468,g16,align4k,,,0,cancelled,afterok stuck despite build COMPLETED
+2026-12-05 23:01,wirecomp,align4k,debbc2b,62727805,g8,align4k,,,0,submitted,resubmit no-dep vs DEDUPF5E32
+2026-12-05 23:01,wirecomp,align4k,debbc2b,62727806,g16,align4k,,,0,submitted,resubmit no-dep vs DEDUPF5E32
