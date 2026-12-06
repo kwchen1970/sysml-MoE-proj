@@ -335,3 +335,15 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 22:51,wirecomp,scales_first,30114a4,62726853,g16:4096:32,scales_first,,,0,pending_priority,afterok build; vs DEDUPF5E32
 2026-12-05 22:51,wirecomp,dualput,017aac0,62726875,g8,dualput,,,0,pending_priority,afterok dual build; vs DEDUPF5E32
 2026-12-05 22:51,wirecomp,dualput,017aac0,62726877,g16,dualput,,,0,pending_priority,afterok dual build; vs DEDUPF5E32
+2026-12-05 22:51,wirecomp,scales_first,30114a4,62727234,g8:4096:32,dedupf5e32,2.599,0.000,8,ok,smoke keep
+2026-12-05 22:51,wirecomp,scales_first,30114a4,62727234,g8:4096:32,scales_first,174.141,61.213,8,fail_numerics,ratio=0.501 authentic; err~61%; scales-first does not fix CXI short-put decode
+2026-12-05 22:52,wirecomp,wcret23,locked,62727253,g8,fuse5,,,0,cancelled,FULLPUT vs FUSE5 deqpeer defaults
+2026-12-05 22:52,wirecomp,wcret23,locked,62727271,g16,fuse5,,,0,cancelled,FULLPUT vs FUSE5 deqpeer defaults
+2026-12-05 22:52,wirecomp,scales_first,30114a4,62727223,g8,scales_first,,,0,cancelled,redundant after smoke ~61%
+2026-12-05 22:52,wirecomp,scales_first,30114a4,62727224,g16,scales_first,,,0,cancelled,redundant after smoke ~61%
+2026-12-05 22:52,wirecomp,wirecomp9c,ba2d2f4,62727225,g8,wirecomp9c,,,0,cancelled,known ~61% remasure
+2026-12-05 22:52,wirecomp,wirecomp9c,ba2d2f4,62727226,g16,wirecomp9c,,,0,cancelled,known ~61% remasure
+2026-12-05 22:52,wirecomp,align4k,debbc2b,62727466,build,align4k,,,0,submitted,PUT_ALIGN=4096 after scales-first fail
+2026-12-05 22:52,wirecomp,align4k,debbc2b,62727467,g8,align4k,,,0,submitted,afterok build vs DEDUPF5E32
+2026-12-05 22:52,wirecomp,align4k,debbc2b,62727468,g16,align4k,,,0,submitted,afterok build vs DEDUPF5E32
+2026-12-05 22:52,wirecomp,STATUS,scales_first,FAIL_NUM,g8,still_fixing,0.501,61.2,8,fail_numerics,authentic short put; err~61 same as wirecomp7; next dual+align4k
