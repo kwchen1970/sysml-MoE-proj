@@ -471,36 +471,12 @@ namespace flashmoe::processor
                   static_cast<uint>(mCoord), task.tileSize(), sProducerBit, stateNumber,
                 };
                 const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
-                // Dual-put (wirecomp10): int8 window nbi, then scales+signal fused.
-                // Isolates whether a single short fused put of (int8|scales) is what
-                // corrupts CXI (~61% wirecomp7). Contiguous layout i8|scales @ nElem;
-                // no quiet/blocking (SEGV on 8/9). Sibling owns spoob/fence/OOP.
-                if constexpr (wire::returnEnabled()) {
-                  if (putBytes < fullBytes) {
-                    const size_t nElem = static_cast<size_t>(task.tileSize())
-                                      * static_cast<size_t>(H);
-                    const size_t scaleBytes =
-                      static_cast<size_t>(task.tileSize()) * sizeof(float);
-                    nvshmem_putmem_nbi(task.rcData + symOffset,
-                                      task.cData[1] + symOffset,
-                                      nElem, task.pe());
-                    nvshmem_putmem_signal_nbi(
-                      task.rcData + symOffset + nElem,
-                      task.cData[1] + symOffset + nElem,
-                      scaleBytes,
-                      task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
-                  } else {
-                    nvshmem_putmem_signal_nbi(task.rcData + symOffset,
-                                              task.cData[1] + symOffset,
-                                              putBytes,
-                                              task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
-                  }
-                } else {
-                  nvshmem_putmem_signal_nbi(task.rcData + symOffset,
-                                            task.cData[1] + symOffset,
-                                            putBytes,
-                                            task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
-                }
+                // Short fused put (wirecomp7-safe API). Dual-put also ~61% — corruption
+                // is receive-side. CTA dequant in combine (wirecomp11) is the lever.
+                nvshmem_putmem_signal_nbi(task.rcData + symOffset,
+                                          task.cData[1] + symOffset,
+                                          putBytes,
+                                          task.flags, sigPayload, NVSHMEM_SIGNAL_SET, task.pe());
               }
               __syncthreads();
             }
@@ -509,18 +485,58 @@ namespace flashmoe::processor
         break;
         case TaskType::combine: {
           const auto tileCoord = cute::make_coord(cute::_0{}, task.combineTileIdx());
-          const auto* __restrict__ tokens = reinterpret_cast<Element*>(symHeap.advance<1, 1>(task.epRank(),
+          auto* __restrict__ tokens = reinterpret_cast<Element*>(symHeap.advance<1, 1>(task.epRank(),
             task.localExpertIdx(), static_cast<int>(task.tokenBatchStart())));
           using Tiler = TileGEMM1::TileShape;
           constexpr int bM = cute::get<0>(Tiler{});
           constexpr int bN = cute::get<1>(Tiler{});
           constexpr int Arch = TileGEMM1::TileArch::value;
+          // Return INT8→bf16: CTA-parallel once per row at peer heap slot
+          // (task.epRank()==peerIdx). Subscriber-serial dequant on home left
+          // int8 where combine reads (~33–61% err). tile0 expands; siblings wait.
+          if constexpr (wire::returnEnabled()) {
+            if (task.isPeerRemote()) {
+              const uint nLx = E / world;
+              const uint row = static_cast<uint>(task.tokenBatchStart()) / static_cast<uint>(bM);
+              const uint syncIdx = ecTilesM * (task.epRank() * nLx + task.localExpertIdx()) + row;
+              cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + syncIdx)};
+              if (task.combineTileIdx() == 0) {
+                auto* scaleScratch = reinterpret_cast<float*>(workspace);
+                wire::dequantCta<Element>(tokens, scaleScratch,
+                  static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
+                  static_cast<unsigned>(threads));
+                __syncthreads();
+                if (!threadIdx.x) {
+                  tileSync.store(1, cuda::memory_order_release);
+                }
+              } else {
+                if (!threadIdx.x) {
+                  while (tileSync.load(cuda::memory_order_acquire) == 0) {}
+                }
+                __syncthreads();
+              }
+            }
+          }
           // tIds has shape [E, roundEC] with a row-major layout
           const auto* __restrict__ tokenIds = tokenIndices + (task.expertIdx() * roundEC + task.tokenBatchStart());
           const auto* __restrict__ slotRank = reinterpret_cast<const uint8_t*>(tokenIndices + static_cast<size_t>(E) * roundEC)
             + (static_cast<size_t>(task.expertIdx()) * roundEC + task.tokenBatchStart());
           combine<bM, bN, Arch, threads, combineMode>(S, H, workspace, tokenIds, moeOutput, tokens, task.tileSize(),
           tileCoord, slotRank, moeOutput2);
+          if constexpr (wire::returnEnabled()) {
+            if (task.isPeerRemote()) {
+              const uint nLx = E / world;
+              const uint row = static_cast<uint>(task.tokenBatchStart()) / static_cast<uint>(bM);
+              const uint syncIdx = ecTilesM * (task.epRank() * nLx + task.localExpertIdx()) + row;
+              cuda::atomic_ref<uint, cuda::thread_scope_device> tileSync{*(pA.tQS + syncIdx)};
+              if (!threadIdx.x) {
+                const auto v = tileSync.fetch_add(1, cuda::memory_order_acq_rel) + 1;
+                if (v == 1u + tilesN1) {
+                  tileSync.store(0, cuda::memory_order_relaxed);
+                }
+              }
+            }
+          }
         }
         break;
         }

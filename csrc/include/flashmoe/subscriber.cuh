@@ -417,14 +417,7 @@ namespace flashmoe::subscriber
                   __trap();
                 }
                 const auto tokenIdx = sigPayload.batchIdx * bM;
-                if constexpr (wire::returnEnabled()) {
-                  // Return row lands in home <1,1>; expand before combine tasks enqueue.
-                  float scaleScratch[bM];
-                  auto* row = reinterpret_cast<Element*>(
-                    symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));
-                  wire::dequantGroup<Element>(row, scaleScratch,
-                    sigPayload.tokensM, args.H, /*lane=*/0, /*stride=*/1);
-                }
+                // Return dequant is CTA-parallel in processor combine (not serial here).
                 Ingredients ingredients{};
                 ingredients.expertIdx = expertIdx;
                 ingredients.M = tokenIdx;
@@ -495,13 +488,6 @@ namespace flashmoe::subscriber
                   __trap();
                 }
                 const auto tokenIdx = sigPayload.batchIdx * bM;
-                if constexpr (wire::returnEnabled()) {
-                  float scaleScratch[bM];
-                  auto* row = reinterpret_cast<Element*>(
-                    symHeap.advance<1, 1>(args.epRank, lookup.localExpertIndex, tokenIdx));
-                  wire::dequantGroup<Element>(row, scaleScratch,
-                    sigPayload.tokensM, args.H, /*lane=*/0, /*stride=*/1);
-                }
                 Ingredients ingredients{};
                 ingredients.expertIdx = expertIdx;
                 ingredients.M = tokenIdx;
