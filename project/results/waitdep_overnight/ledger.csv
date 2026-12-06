@@ -109,3 +109,11 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:00,retdedup,retdedup-live,75b3eed,62721252,g16:4096:32,keep,4.857,0.000,?,ok,DEDUPF5E32
 2026-12-05 20:00,retdedup,retdedup-live,75b3eed,62721252,g16:4096:32,retdedup,7.575,0.027,?,ok_slow,0.641x vs keep — no_gain
 2026-12-05 20:15,wirecomp,wirecomp5r,23ec00d,NOTE,all,wirecomp5r,,,0,do_not_promote,FUSE5 delta=DEDUP; full bf16 puts; NOT short-put win. See wirecomp5r-authenticity.md
+2026-12-05 20:12,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,keep,4.699,0.000,5,ok,DEDUPF5E32
+2026-12-05 20:12,wirecomp,wirecomp7,21c6995,62722440,g16:4096:32,wirecomp7,196.779,83.889,5,fail_numerics,WIRE_BYTES ratio=0.501 authentic short put but err~83%
+2026-12-05 20:18,wirecomp,wirecomp7,21c6995,62722439,g8:4096:32,keep,2.738,0.000,5,ok,partial harvest in-flight
+2026-12-05 20:18,wirecomp,wirecomp7,21c6995,62722439,g8:4096:32,wirecomp7,188.654,61.470,5,fail_numerics,ratio=0.501 err~61% — still fixing short-put decode
+2026-12-05 20:18,retdedup,retdedup,143b879?,62722478,g16:4096:32,fuse5,4.838,0.000,5,ok,err=0 path; baseline labeled fuse5 in sweep
+2026-12-05 20:18,retdedup,retdedup,143b879?,62722478,g16:4096:32,retdedup,7.261,0.000,5,ok_slow,err=0 but 0.666x vs fuse5 — no_gain
+2026-12-05 20:18,retdedup,retdedup7,?,62721741,g16:4096:32,fuse5,4.940,0.000,5,ok,
+2026-12-05 20:18,retdedup,retdedup7,?,62721741,g16:4096:32,retdedup,7.321,0.026,5,ok_slow,no_gain err<=0.25
