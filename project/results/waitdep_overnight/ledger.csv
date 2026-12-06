@@ -496,3 +496,7 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-06 00:05,wirecomp,wirecomp15,f369369,62733572,build,wirecomp15,,,0,building,readyIdx+CTA+short
 2026-12-06 00:05,wirecomp,wirecomp15,f369369,62733578,g8:4096:32,wirecomp15,,,0,submitted,afterok
 2026-12-06 00:05,wirecomp,wirecomp15,f369369,62733579,g16:4096:32,wirecomp15,,,0,submitted,afterok
+2026-12-06 00:10,wirecomp,STATUS,int8,CLOSED,g8/g16,gate_blocked,0.501,3.65,0,closed,coordinator accepted: err 3.6-5.4% + 0.013x; do not touch gate; no better-SNR format (FP8 BT-COMM-0 killed 27-30%)
+2026-12-06 00:10,wirecomp,LANE,BT-WIRE-1,CLOSED,-,-,,,0,closed,stop wirecomp GPU from this agent; peer wc15 left alone
+2026-12-06 00:10,waitdep,STATUS,overlap,REFUTED,COMM-1/2,killed,,,0,closed,profiler wire-bound 0.12ms margin; no new overlap lever
+2026-12-06 00:10,waitdep,STATUS,next,NONE,routing_neutral,hunt_owns_FUSE7D,,,0,idle,BT-FUSE-7D @3581183 hunt candidate; not duplicated; this agent stopping wire/overlap spend
