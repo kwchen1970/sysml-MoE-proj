@@ -39,7 +39,7 @@ plt.rcParams.update(
 SERIES = {
     "paper": ("Paper", "#F58518", "xx", "#8C4A08"),
     "loc": ("Locality λ=0.2", "#54A24B", "\\\\\\", "#1E5C28"),
-)
+}
 
 
 def load():
