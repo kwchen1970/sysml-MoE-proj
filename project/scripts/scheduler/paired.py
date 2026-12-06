@@ -27,7 +27,7 @@ CASES = {
     **{f"top2e{e}": (4096,2048,2048,e,2) for e in (32,64,128)},
     "top2": (4096, 2048, 2048, 16, 2),
 }
-TRIAL = {"baseline":0, "tail":0, "residual":1, "dispatch":2, "hotpair":3, "tail-hotpair":3, "scanexit":4, "early":5}
+TRIAL = {"baseline":0, "tail":0, "residual":1, "dispatch":2, "hotpair":3, "tail-hotpair":3, "scanexit":4, "early":5, "refill-guard":6}
 VARIANTS = tuple(v for v in TRIAL if v != "baseline")
 COUNTERS = "sweeps passes task_scans refills assigned probes exchanges claims head_loads cycles refill_cycles hist_cycles select_cycles empty_calls empty_windows".split()
 PROTOCOL = {  # pairs, graph replays, nodes per graph (or eager iterations)
@@ -120,7 +120,7 @@ def read_arm(stdout, stderr, pair, variant, position, mode, graph, runs, directo
         raise ValueError("Missing distinct GPU UUIDs")
     hashes, expected = route_info(directory, cfg, ng, pair["seed"])
     actual = control if variant == "baseline" else variant
-    bits = [int(actual in ("tail","tail-hotpair")), 0, 0, int(profile), 0, TRIAL[actual]]
+    bits = [int(actual in ("tail","tail-hotpair","refill-guard")), 0, 0, int(profile), 0, TRIAL[actual]]
     results = []
     for r in rows:
         rank = int(r["rank"])
@@ -138,10 +138,17 @@ def read_arm(stdout, stderr, pair, variant, position, mode, graph, runs, directo
                 abs(float(r["error_pct"]) - 100*first/elements) > 0.00000051):
             raise ValueError("Workload, tolerances or reported error changed")
         c = dict(zip(COUNTERS, counters[rank])) if profile else {}
-        if profile and (c["assigned"] != expected[rank] or
-                        c["exchanges"] != c["probes"] or not 0 <= c["claims"] <= 32*c["exchanges"] or
-                        c["task_scans"] > c["passes"]):
-            raise ValueError(f"Invalid scheduler counters or task count on rank {rank}: {c}, expected {expected[rank]}")
+        if profile:
+            if actual == "refill-guard":
+                # Each task publishes one flag credit, including the final
+                # credits collected by shutdown. Each exchange claims at most one.
+                valid_claims = (c["claims"] == expected[rank] and
+                                0 <= c["claims"] <= c["exchanges"] <= c["probes"])
+            else:
+                valid_claims = (c["exchanges"] == c["probes"] and
+                                0 <= c["claims"] <= 32*c["exchanges"])
+            if not valid_claims or c["assigned"] != expected[rank] or c["task_scans"] > c["passes"]:
+                raise ValueError(f"Invalid scheduler counters or task count on rank {rank}: {c}, expected {expected[rank]}")
         results.append(dict(pair=pair["pair"], case=pair["case"], ngpu=ng, candidate=pair["candidate"],
                             variant=variant, position=position, seed=pair["seed"], gpu_uuid=ids[rank],
                             first_errors=first, last_errors=last, elements=elements,
@@ -283,7 +290,7 @@ def execute(a, out, plan, graph, runs):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("mode", choices=PROTOCOL)
-    p.add_argument("--control", choices=("baseline","tail"), default="baseline")
+    p.add_argument("--control", choices=("baseline","tail","tail-hotpair"), default="baseline")
     p.add_argument("--variants", nargs="+", choices=VARIANTS, default=["tail"])
     p.add_argument("--cases", nargs="+", choices=CASES, default=["small","top2"])
     p.add_argument("--gpus", nargs="+", type=int, choices=(1, 4), default=[1])

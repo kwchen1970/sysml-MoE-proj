@@ -27,6 +27,7 @@ case "$stage" in
       case "$variant" in
         baseline) ;; tail) tail=ON ;; residual) trial=1 ;; dispatch) trial=2 ;;
         hotpair) trial=3 ;; tail-hotpair) trial=3; tail=ON ;; scanexit) trial=4 ;; early) trial=5 ;;
+        refill-guard) trial=6; tail=ON ;;
         *) echo "Unknown variant: $variant" >&2; exit 2 ;;
       esac
       build="$BUILD_ROOT/$flavor/$variant"

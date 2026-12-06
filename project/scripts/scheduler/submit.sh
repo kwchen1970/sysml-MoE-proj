@@ -6,7 +6,7 @@ study=${2:?A new output directory on scratch is required}
 shift 2
 if (( $# == 0 )); then set -- tail; fi
 for variant in "$@"; do
-  case "$variant" in tail|residual|dispatch|hotpair|tail-hotpair|scanexit|early) ;; *) exit 2 ;; esac
+  case "$variant" in tail|residual|dispatch|hotpair|tail-hotpair|refill-guard|scanexit|early) ;; *) exit 2 ;; esac
 done
 study=$(realpath -m "$study")
 mkdir -p "$(dirname "$study")"

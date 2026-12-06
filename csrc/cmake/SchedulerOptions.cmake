@@ -1,7 +1,7 @@
 # Team 36 scheduler experiments for local header consumers and test drivers.
 function(flashmoe_scheduler_options target visibility)
-  set(FLASHMOE_AFFINITY_TRIAL "0" CACHE STRING "0 control, 1 residual, 2 dispatch, 3 hotpair, 4 scanexit, 5 early")
-  if(NOT FLASHMOE_AFFINITY_TRIAL MATCHES "^[0-5]$")
+  set(FLASHMOE_AFFINITY_TRIAL "0" CACHE STRING "0 control, 1 residual, 2 dispatch, 3 hotpair, 4 scanexit, 5 early, 6 tail-hotpair with guarded refill")
+  if(NOT FLASHMOE_AFFINITY_TRIAL MATCHES "^[0-6]$")
     message(FATAL_ERROR "Unknown FLASHMOE_AFFINITY_TRIAL")
   endif()
   target_compile_definitions(${target} ${visibility} FLASHMOE_AFFINITY_TRIAL=${FLASHMOE_AFFINITY_TRIAL})

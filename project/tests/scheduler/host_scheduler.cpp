@@ -92,6 +92,15 @@ void exercise(uint processors, uint queues, uint parents, bool delay, bool affin
       throw std::runtime_error("Lost task, credit, queue head or interrupt");
 #if FLASHMOE_SCHED_PROFILE
     const auto& w = scheduler::lastCounters[0];
+#if FLASHMOE_AFFINITY_TRIAL == 6
+    unsigned long long claims = 0;
+    for (const auto& lane : scheduler::lastCounters) {
+      if (lane.claims > lane.exchanges || lane.exchanges > lane.probes)
+        throw std::runtime_error("Invalid guarded refill counters");
+      claims += lane.claims;
+    }
+    if (claims != actualBound) throw std::runtime_error("Missing acceptance credit");
+#endif
     const uint groups = queues / 64;
     const uint passes = groups + (!(FLASHMOE_SCHED_SKIP_TAIL || FLASHMOE_AFFINITY_TRIAL==1) || !groups || queues%64 ? 1 : 0);
     if (w.assigned != actualBound || (!affinity && w.passes != passes*w.sweeps) || w.taskScans > w.passes)

@@ -29,6 +29,10 @@
 #include "infra/processor_availability.cuh"
 #include "infra/selection_profile.cuh"
 
+#if FLASHMOE_AFFINITY_TRIAL == 6 && (FLASHMOE_PROCESSOR_BITMAP || !FLASHMOE_SCHED_SKIP_TAIL)
+#error "refill-guard requires per-processor flags and the tail-hotpair policy"
+#endif
+
 namespace flashmoe::scheduler
 {
   __device__ __forceinline__
@@ -184,9 +188,20 @@ namespace flashmoe::scheduler
         for (int j = 0; j < sQState.size(); ++j) {
           const auto idx = j * schedulerCount + threadIdx.x;
           if (idx < processors) {
-            const auto readiness = availability::claim_one(sQ,idx);
             FLASHMOE_SCHED_COUNT(++stats.probes);
+#if FLASHMOE_AFFINITY_TRIAL == 6
+            // A negative hint defers this slot to the next scan. Only an
+            // exchange can acquire a credit. Shutdown still claims directly.
+            cuda::atomic_ref<unsigned, cuda::thread_scope_device> slot{sQ[idx]};
+            bool readiness = false;
+            if (slot.load(cuda::memory_order_relaxed) == flashmoe::ready) {
+              readiness = availability::claim_one(sQ, idx);
+              FLASHMOE_SCHED_COUNT(++stats.exchanges);
+            }
+#else
+            const auto readiness = availability::claim_one(sQ,idx);
             FLASHMOE_SCHED_COUNT(++stats.exchanges);
+#endif
             FLASHMOE_SCHED_COUNT(stats.claims += readiness);
             CS_CHECK(cs_processor_scan,readiness);
             LP_CHECK(lp_selection,readiness);
@@ -544,7 +559,7 @@ namespace flashmoe::scheduler
       __syncwarp();
       const unsigned slots = processorTally == 0 ? processors : processorTally;
       if (threadIdx.x == 0) {
-#if FLASHMOE_AFFINITY_TRIAL == 3
+#if FLASHMOE_AFFINITY_TRIAL == 3 || FLASHMOE_AFFINITY_TRIAL == 6
         // chooseHotExperts returns distinct valid indices or kNoExpert.
         const unsigned hotTotal = (hot0 == kNoExpert ? 0u : affHist[hot0]) +
                                   (hot1 == kNoExpert ? 0u : affHist[hot1]);

@@ -20,7 +20,7 @@ if __name__ == "__main__":
                         "-o", str(replay)], check=True)
         subprocess.run([str(replay), str(root)], check=True)
         for (tail, trial), profile in itertools.product(
-                ((0,0),(0,1),(0,2),(1,0),(0,3),(1,3),(0,4),(0,5)), (0,1)):
+                ((0,0),(0,1),(0,2),(1,0),(0,3),(1,3),(0,4),(0,5),(1,6)), (0,1)):
             bits = (tail, trial, profile)
             definitions = [f"-DFLASHMOE_SCHED_SKIP_TAIL={tail}",
                            f"-DFLASHMOE_AFFINITY_TRIAL={trial}",

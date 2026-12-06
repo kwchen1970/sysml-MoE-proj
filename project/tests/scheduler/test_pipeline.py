@@ -39,7 +39,7 @@ def output(pair, v, case, graph, runs, profile, expected, first_error=0):
                   "NVIDIA A100-SXM4-40GB","sm_80","SingleNode","Gated",128,128,32,128,32,
                   128,2,108,216,0.08,0.008,graph,runs,runs,150.0]
         lines.append(", ".join(map(str, values)))
-        bits = [int(v in ("tail", "tail-hotpair")), 0, 0]
+        bits = [int(v in ("tail", "tail-hotpair", "refill-guard")), 0, 0]
         lines += [",".join(map(str, ["SCHED_CONFIG",rank,*bits,int(profile),0,paired.TRIAL[v]])),
                   f"SCHED_CHECK,{rank},{first_error},0,{S*H}"]
         if profile:
@@ -82,6 +82,29 @@ class Pipeline(unittest.TestCase):
             txt, err = output(pair, "baseline", "small", 2, 32, False, None)
             with self.assertRaisesRegex(ValueError, "Binary flags"):
                 paired.read_arm(txt, err, pair, "baseline", 0, "screen", 2, 32, dest, control="tail")
+
+    def test_guarded_refill_counters_and_control(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest = Path(d)
+            pair = paired.make_plan(["small"], [1], ["refill-guard"], 1, 37)[0]
+            make_fixture(dest, paired.CASES["small"], 1, pair["seed"])
+            _, expected = paired.route_info(dest, paired.CASES["small"], 1, pair["seed"])
+            n = expected[0]
+            for role, actual in (("baseline", "tail-hotpair"), ("refill-guard", "refill-guard")):
+                txt, err = output(pair, actual, "small", 1, 8, True, expected)
+                def read(probes, exchanges, claims):
+                    data = txt.replace(",98,98,39,", f",{probes},{exchanges},{claims},")
+                    return paired.read_arm(data, err, pair, role, 0, "profile", 1, 8, dest,
+                                           control="tail-hotpair")
+                read(n + 1, n + 1, n)
+                if role == "baseline":
+                    with self.assertRaises(ValueError):
+                        read(n + 1, n, n)
+                else:
+                    read(n + 1, n, n)
+                    for bad in ((n - 1, n, n), (n, n - 1, n), (n, n, n - 1)):
+                        with self.assertRaises(ValueError):
+                            read(*bad)
 
     def test_pairing_and_confirmation(self):
         plan = paired.make_plan(["e16","small"],[1,4],["tail","hotpair"],32,65)
