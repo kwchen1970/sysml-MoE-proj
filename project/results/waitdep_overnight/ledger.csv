@@ -95,3 +95,17 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 20:00,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,wirecomp6,232.388,86.389,3,fail_numerics,OOP dispatch still ~86% err
 2026-12-05 20:10,wirecomp,shortput,96ced12,62722641,g8:4096/8192/16384,wirecomp_shortput,,,0,submitted,vs DEDUPF5E32 RETURN-only short put + WIRE_BYTES
 2026-12-05 20:10,wirecomp,shortput,96ced12,62722643,g16:4096:32,wirecomp_shortput,,,0,submitted,vs DEDUPF5E32 RETURN-only short put + WIRE_BYTES
+2026-12-05 17:00,wirecomp,wirecomp6,741f04e,62721985,g8:4096:32,fuse5,3.064,0.000,3,ok,both-hops short put vs FUSE5 (numerics only)
+2026-12-05 17:00,wirecomp,wirecomp6,741f04e,62721985,g8:4096:32,wirecomp6,195.628,64.517,3,fail_numerics,short put both-hops ~63% err
+2026-12-05 17:00,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,fuse5,5.058,0.000,3,ok,
+2026-12-05 17:00,wirecomp,wirecomp6,741f04e,62721986,g16:4096:32,wirecomp6,232.388,86.389,3,fail_numerics,short put ~86% err
+2026-12-05 17:05,wirecomp,wirecomp6,741f04e,62722200,g8:4096:32,fuse5,2.917,0.000,3,ok,short put (both flags?)
+2026-12-05 17:05,wirecomp,wirecomp6,741f04e,62722200,g8:4096:32,wirecomp6,190.499,61.355,3,fail_numerics,short put ~61%
+2026-12-05 17:05,wirecomp,wirecomp6r,741f04e,62722201,g8:4096:32,fuse5,3.034,0.000,3,ok,RETURN-only short put
+2026-12-05 17:05,wirecomp,wirecomp6r,741f04e,62722201,g8:4096:32,wirecomp6r,190.407,61.852,3,fail_numerics,RETURN-only short put ~61% — CXI short-put broken
+2026-12-05 20:00,retdedup,retdedup-live,75b3eed,62721237,g8:4096:32,keep,2.650,0.000,?,ok,DEDUPF5E32 keep
+2026-12-05 20:00,retdedup,retdedup-live,75b3eed,62721237,g8:4096:32,retdedup,8.791,0.038,?,ok_slow,0.301x vs keep — protocol-correct no_gain
+2026-12-05 20:00,retdedup,retdedup-live,75b3eed,62721237,g8:16384:32,retdedup,41.167,0.034,?,ok_slow,0.248x vs keep
+2026-12-05 20:00,retdedup,retdedup-live,75b3eed,62721252,g16:4096:32,keep,4.857,0.000,?,ok,DEDUPF5E32
+2026-12-05 20:00,retdedup,retdedup-live,75b3eed,62721252,g16:4096:32,retdedup,7.575,0.027,?,ok_slow,0.641x vs keep — no_gain
+2026-12-05 20:15,wirecomp,wirecomp5r,23ec00d,NOTE,all,wirecomp5r,,,0,do_not_promote,FUSE5 delta=DEDUP; full bf16 puts; NOT short-put win. See wirecomp5r-authenticity.md
