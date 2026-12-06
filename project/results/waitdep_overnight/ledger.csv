@@ -205,3 +205,9 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:00,wirecomp,oop_sig,b24014a,62725406,g8:4096/8192,wirecomp8b,,,0,segfault,OOP+blocking putmem+signal_op SEGV all ranks
 2026-12-05 21:15,wirecomp,oop_fused,b48d450,62726188,g8:4096/8192/16384,wirecomp_oop_fused,,,0,submitted,OOP+blocking fused putmem_signal vs DEDUPF5E32
 2026-12-05 21:15,wirecomp,oop_fused,b48d450,62726189,g16:4096:32,wirecomp_oop_fused,,,0,submitted,OOP+blocking fused putmem_signal vs DEDUPF5E32
+2026-12-05 21:15,wirecomp,spoob,b540d94,62725770,g8q,spoob,,,0,cancelled,build OK but jobs cancelled before run
+2026-12-05 21:15,wirecomp,spoob,b540d94,62725771,g8,spoob,,,0,cancelled,
+2026-12-05 21:15,wirecomp,spoob,b540d94,62725772,g16,spoob,,,0,cancelled,
+2026-12-05 21:18,wirecomp,sp_oob,21031f1,62726201,gate,wirecomp_sp_oob,,,0,submitted,SEGV RCA fix: contiguous scales+fused put+payloadFitsWindow
+2026-12-05 21:18,wirecomp,sp_oob,21031f1,62726202,g8:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32
+2026-12-05 21:18,wirecomp,sp_oob,21031f1,62726203,g16:4096:32,wirecomp_sp_oob,,,0,submitted,vs DEDUPF5E32
