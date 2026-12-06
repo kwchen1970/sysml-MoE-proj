@@ -193,7 +193,8 @@ namespace flashmoe
             // Default: full bf16 window. With dispatch wire-compress, pack out-of-place
             // into stage-1 send cell (idle during dispatch) and put payloadBytes only.
             const cuda::std::byte* putSrc = reinterpret_cast<const cuda::std::byte*>(peerHeap);
-            size_t putBytes = sizeof(VectorElement) * routedTokens * vH;
+            const size_t fullBytes = sizeof(VectorElement) * routedTokens * vH;
+            size_t putBytes = fullBytes;
             if constexpr (wire::dispatchEnabled()) {
               auto* scaleScratch = reinterpret_cast<float*>(
                 workspace + rTCL<PEL>(E) + sizeof(int) * (E + world));
@@ -208,6 +209,9 @@ namespace flashmoe
                                             static_cast<unsigned>(H));
             }
             if (!threadIdx.x) {
+              if constexpr (wire::dispatchEnabled()) {
+                wire::recordPut(putBytes, fullBytes);
+              }
               nvshmem_putmem_signal_nbi(
                 symHeap.advance<0, 1>(epRank, lI.expertLocalIdx),
                 putSrc,

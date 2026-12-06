@@ -13,9 +13,25 @@
 #include <mpi.h>
 
 #include "../include/flashmoe/flashmoe.cuh"
+#include "../include/flashmoe/infra/wire_compress.cuh"
 
 #include "common.cuh"
 #include "project_trace_host.cuh"
+
+namespace flashmoe::wire {
+__device__ PutStats gPutStats{0, 0, 0};
+
+void resetPutStats() {
+  const PutStats zero{0, 0, 0};
+  cudaMemcpyToSymbol(gPutStats, &zero, sizeof(PutStats));
+}
+
+PutStats fetchPutStats() {
+  PutStats out{0, 0, 0};
+  cudaMemcpyFromSymbol(&out, gPutStats, sizeof(PutStats));
+  return out;
+}
+} // namespace flashmoe::wire
 
 template<typename TileGEMM, typename Activation, flashmoe::MLPMatmulType mt, typename ElementC, typename Element>
 __device__ __forceinline__
@@ -596,6 +612,9 @@ void kickstart(const Options& opts) {
 #else
   if (std::getenv("FLASHMOE_TRACE_PREFIX"))
     throw std::runtime_error("Trace requested from an uninstrumented build; use -DFLASHMOE_PROJECT_TRACE=ON");
+#if FLASHMOE_WIRE_COMPRESS
+  flashmoe::wire::resetPutStats();
+#endif
   flashMK(moeContext.topo, 1);
   CHECK_CUDA(cudaPeekAtLastError());
 #endif
@@ -615,6 +634,15 @@ void kickstart(const Options& opts) {
   exec.sync();
   // calculate error percentage
   const auto ep =  (1.0 - (static_cast<double>(num_matches()) / static_cast<double>(tC.TotalSize()))) * 100;
+#if FLASHMOE_WIRE_COMPRESS
+  {
+    const auto ws = flashmoe::wire::fetchPutStats();
+    const double ratio = ws.fullBytes ? (double)ws.putBytes / (double)ws.fullBytes : 0.0;
+    printf("WIRE_BYTES,rank=%d,nPuts=%llu,putBytes=%llu,fullBytes=%llu,ratio=%.4f\n",
+           epRank, (unsigned long long)ws.nPuts, (unsigned long long)ws.putBytes,
+           (unsigned long long)ws.fullBytes, ratio);
+  }
+#endif
   cudaEvent_t start, stop;
   CHECK_CUDA(cudaEventCreate(&start));
   CHECK_CUDA(cudaEventCreate(&stop));

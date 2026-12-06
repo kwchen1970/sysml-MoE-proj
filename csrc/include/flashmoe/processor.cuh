@@ -448,8 +448,10 @@ namespace flashmoe::processor
             if (sDoRemotePut) {
               const auto symOffset = static_cast<size_t>(bM) * mCoord * H * sizeof(Element);
               auto* rowPtr = reinterpret_cast<Element*>(task.cData[1] + symOffset);
-              // Return hop is numerically clean (wirecomp5r err=0); use short payload puts.
-              size_t putBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
+              // Short payload puts when return compress is on (int8+scales).
+              // Authenticity requires putBytes < full bf16 window (see wire::recordPut).
+              const size_t fullBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
+              size_t putBytes = fullBytes;
               if constexpr (wire::returnEnabled()) {
                 auto* scaleScratch = reinterpret_cast<float*>(workspace);
                 wire::quantizeCta<Element>(rowPtr, scaleScratch,
@@ -459,6 +461,9 @@ namespace flashmoe::processor
                                               static_cast<unsigned>(H));
               }
               if (!threadIdx.x) {
+                if constexpr (wire::returnEnabled()) {
+                  wire::recordPut(putBytes, fullBytes);
+                }
                 const auto flagSignal = SignalPayload<PacketStage::last>{
                   static_cast<uint>(mCoord), task.tileSize(), sProducerBit, stateNumber,
                 };

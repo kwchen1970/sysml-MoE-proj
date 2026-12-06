@@ -288,11 +288,10 @@ if(FLASHMOE_PROJECT_TRACE)
 endif()
 
 # Inter-node INT8 wire compression (cast at put/get boundaries).
-# Default: RETURN hop ON, DISPATCH OFF. g8 A/B (62721115/17 @ 23ec00d):
-#   DISPATCH-only → ~2.9% err + ~890 ms (serial dequant of EC×H slabs).
-#   RETURN-only   → err=0 and ~2.62 ms vs FUSE5 ~3.02 ms on g8 S4096.
-# Full master ON still fails: short payload puts on Slingshot corrupted; full
-# bf16-sized puts + DISPATCH INT8 miss the ≤0.25 error gate.
+# Keep bar is DEDUPF5E32 — never claim wins vs FUSE5 (DEDUP-1 already in keep).
+# wirecomp5r @ 23ec00d was NOT a win: putBytes stayed full bf16; vs keep ~0.98–1.03×.
+# Mandate: short payloadBytes puts + WIRE_BYTES counter authenticity before any claim.
+# Default: RETURN-only short put first; DISPATCH after return is correct.
 option(FLASHMOE_WIRE_COMPRESS "Enable wire-compress scaffolding (per-hop gates below)" ON)
 option(FLASHMOE_WIRE_COMPRESS_DISPATCH "Wire-compress dispatch (tokens → expert) hop" OFF)
 option(FLASHMOE_WIRE_COMPRESS_RETURN "Wire-compress return (expert → home) hop" ON)

@@ -64,6 +64,27 @@ constexpr size_t scaleScratchBytes(const unsigned maxRows) {
   return static_cast<size_t>(maxRows) * sizeof(float);
 }
 
+/// Runtime authenticity: sum of NVSHMEM put lengths vs uncompressed bf16 windows.
+struct PutStats {
+  unsigned long long putBytes;
+  unsigned long long fullBytes;
+  unsigned long long nPuts;
+};
+
+// Defined in csrc/tests/flashmoe.cu (single TU) to avoid duplicate device symbols.
+extern __device__ PutStats gPutStats;
+
+__device__ __forceinline__
+void recordPut(const size_t putBytes, const size_t fullBytes) {
+  atomicAdd(&gPutStats.putBytes, static_cast<unsigned long long>(putBytes));
+  atomicAdd(&gPutStats.fullBytes, static_cast<unsigned long long>(fullBytes));
+  atomicAdd(&gPutStats.nPuts, 1ull);
+}
+
+// Host helpers (implemented in flashmoe.cu).
+void resetPutStats();
+PutStats fetchPutStats();
+
 __device__ __forceinline__ float toFloat(const __nv_bfloat16 v) { return __bfloat162float(v); }
 __device__ __forceinline__ float toFloat(const __half v) { return __half2float(v); }
 __device__ __forceinline__ float toFloat(const float v) { return v; }

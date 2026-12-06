@@ -13,11 +13,11 @@ source "${ENV_SH:-$BT/broker/repo/project/scripts/env.sh}"
 module load libfabric/1.20.1 2>/dev/null || true
 export NVSHMEM_REMOTE_TRANSPORT=libfabric NVSHMEM_LIBFABRIC_PROVIDER=cxi FI_CXI_DISABLE_HOST_REGISTER=1
 REPS=${REPS:-6}
-KEEP=${KEEP_BIN:-$BT/keep/testFlashMoE.fuse5.keep}
+KEEP=${KEEP_BIN:-$BT/keep/testFlashMoE.dedupf5e32.keep}
 CAND=${CAND_BIN:-$BT/comm/bins/testFlashMoE.wirecomp1}
 CASES=${CASES:-"g8:4096:32 g8:16384:32"}
-declare -a NAMES=(fuse5 wirecomp1)
-declare -A BIN=([fuse5]="$KEEP" [wirecomp1]="$CAND")
+declare -a NAMES=(keep wirecomp1)
+declare -A BIN=([keep]="$KEEP" [wirecomp1]="$CAND")
 echo "WIRECOMP_SWEEP job=$SLURM_JOB_ID keep=$KEEP cand=$CAND cases=$CASES reps=$REPS"
 for c in $CASES; do
   IFS=: read -r g S E <<<"$c"
@@ -31,6 +31,7 @@ for c in $CASES; do
         --ntasks-per-node=4 --gpus-per-node=4 --gpu-bind=none -c 8 \
         env CUDA_VISIBLE_DEVICES=0,1,2,3 "${BIN[$v]}" "$S" 2048 2048 "$E" 2 0 1 4 \
         > "$log" 2>&1
+      grep -E "^WIRE_BYTES," "$log" || true
       awk -F', *' -v v="$v" -v c="$c" -v r="$r" \
         '$1 ~ /^[0-9]+$/ && $2 ~ /^(bf16|fp16|fp32|float)/ {
            n++; s+=$8; if ($9>e) e=$9
