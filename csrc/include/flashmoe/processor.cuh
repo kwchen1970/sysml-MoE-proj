@@ -451,8 +451,8 @@ namespace flashmoe::processor
               // Short payload puts when return compress is on (int8+scales).
               // Authenticity requires putBytes < full bf16 window (see wire::recordPut).
               // Do NOT fall back to full-sized puts — that is not a wire win.
-              // In-place pack (chunked) + split put/fence/signal: OOP→GEMM0 staging
-              // and quiet/blocking put both SEGV'd on CXI (wirecomp8/8b).
+              // In-place pack + fused putmem_signal_nbi (wirecomp7): quiet / blocking
+              // putmem / OOP→GEMM0 staging all SEGV'd on CXI (wirecomp8/8b/9).
               const size_t fullBytes = static_cast<size_t>(task.tileSize() * H) * sizeof(Element);
               size_t putBytes = fullBytes;
               if constexpr (wire::returnEnabled()) {
@@ -460,8 +460,12 @@ namespace flashmoe::processor
                 wire::quantizeCta<Element>(rowPtr, scaleScratch,
                   static_cast<unsigned>(task.tileSize()), static_cast<unsigned>(H),
                   static_cast<unsigned>(threads));
-                putBytes = wire::payloadBytes(static_cast<unsigned>(task.tileSize()),
-                                              static_cast<unsigned>(H));
+                // Guard: scale trailer must fit inside the bf16 tile window.
+                if (wire::payloadFitsWindow(static_cast<unsigned>(task.tileSize()),
+                                            static_cast<unsigned>(H), sizeof(Element))) {
+                  putBytes = wire::payloadBytes(static_cast<unsigned>(task.tileSize()),
+                                                static_cast<unsigned>(H));
+                }
               }
               if (!threadIdx.x) {
                 if constexpr (wire::returnEnabled()) {
@@ -471,16 +475,11 @@ namespace flashmoe::processor
                   static_cast<uint>(mCoord), task.tileSize(), sProducerBit, stateNumber,
                 };
                 const auto sigPayload = cuda::std::bit_cast<uint64_t>(flagSignal);
-                if constexpr (wire::returnEnabled()) {
-                  wire::putMemThenSignal(task.rcData + symOffset,
-                                         task.cData[1] + symOffset, putBytes,
-                                         task.flags, sigPayload, task.pe());
-                } else {
-                  nvshmem_putmem_signal_nbi(task.rcData + symOffset,
-                                            task.cData[1] + symOffset, putBytes,
-                                            task.flags, sigPayload, NVSHMEM_SIGNAL_SET,
-                                            task.pe());
-                }
+                // Fused put+signal only — split quiet/blocking/nbi+fence SEGV on CXI.
+                nvshmem_putmem_signal_nbi(task.rcData + symOffset,
+                                          task.cData[1] + symOffset, putBytes,
+                                          task.flags, sigPayload, NVSHMEM_SIGNAL_SET,
+                                          task.pe());
               }
               __syncthreads();
             }
