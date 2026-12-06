@@ -262,3 +262,8 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726631,build,oop_sym,,,0,building,OOP sym-heap <0,0> + fused nbi
 2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726632,g8:4096/8192/16384,oop_sym,,,0,submitted,afterok build vs DEDUPF5E32
 2026-12-05 21:30,wirecomp,oop_sym,13fecda,62726633,g16:4096:32,oop_sym,,,0,submitted,afterok build vs DEDUPF5E32
+2026-12-05 21:30,wirecomp,wcretfix,2e0cb8f,62726414,g8,wcretfix,,,0,cancelled,FULLPUT vs FUSE5 again — cancelled
+2026-12-05 21:30,wirecomp,oopf,?,62726603,g8,oopf,,,0,cancelled,known SEGV class
+2026-12-05 21:30,wirecomp,oopf,?,62726604,g16,oopf,,,0,cancelled,known SEGV class
+2026-12-05 21:30,wirecomp,wirecomp8,2226d7a,62726615,g8,wirecomp8,,,0,cancelled,known SEGV class
+2026-12-05 21:30,wirecomp,wirecomp8,2226d7a,62726629,g16,wirecomp8,,,0,cancelled,known SEGV class
