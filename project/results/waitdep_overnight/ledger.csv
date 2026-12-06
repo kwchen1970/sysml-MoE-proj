@@ -202,3 +202,6 @@ timestamp_et,lane,bin,rev,jobid,case,variant,lat_med_ms,err_max,n,status,note
 2026-12-05 21:14,wirecomp,wirecomp9c,ba2d2f4,62726140,g8:4096/8192/16384:32,wirecomp9c,,,0,submitted,vs DEDUPF5E32 REPS=5
 2026-12-05 21:14,wirecomp,wirecomp9c,ba2d2f4,62726141,g16:4096:32,wirecomp9c,,,0,submitted,vs DEDUPF5E32 REPS=5
 2026-12-05 21:14,wirecomp,wirecomp9c,ba2d2f4,62726142,g8:4096:32,wirecomp9c,,,0,submitted,debug smoke REPS=2
+2026-12-05 21:00,wirecomp,oop_sig,b24014a,62725406,g8:4096/8192,wirecomp8b,,,0,segfault,OOP+blocking putmem+signal_op SEGV all ranks
+2026-12-05 21:15,wirecomp,oop_fused,b48d450,62726188,g8:4096/8192/16384,wirecomp_oop_fused,,,0,submitted,OOP+blocking fused putmem_signal vs DEDUPF5E32
+2026-12-05 21:15,wirecomp,oop_fused,b48d450,62726189,g16:4096:32,wirecomp_oop_fused,,,0,submitted,OOP+blocking fused putmem_signal vs DEDUPF5E32
