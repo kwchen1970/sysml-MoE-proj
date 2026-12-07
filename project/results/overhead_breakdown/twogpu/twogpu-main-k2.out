@@ -1,0 +1,15 @@
+[FlashMoE rank=1 local_rank=1/2] CUDA_VISIBLE_DEVICES=0,1,2,3 visible_count=4 SLURM_LOCALID=1 remote_transport=none
+[FlashMoE rank=0 local_rank=0/2] CUDA_VISIBLE_DEVICES=0,1,2,3 visible_count=4 SLURM_LOCALID=0 remote_transport=none
+[FlashMoE rank=1] selected_ordinal=1 GPU=NVIDIA A100-SXM4-40GB UUID=b6ca81d2c510384a07bf979f24e16cdc PCI=0000:41:00.0
+[FlashMoE rank=0] selected_ordinal=0 GPU=NVIDIA A100-SXM4-40GB UUID=e7401e7aa5511014a84997002903ff81 PCI=0000:03:00.0
+[FlashMoE rank=1] peer_local_rank=0 peer_ordinal=0 P2P=1
+[FlashMoE rank=0] peer_local_rank=1 peer_ordinal=1 P2P=1
+[FlashMoE rank=0] distinct GPU/P2P preflight OK; NVSHMEM init BEGIN
+[FlashMoE rank=1] distinct GPU/P2P preflight OK; NVSHMEM init BEGIN
+[FlashMoE rank=0] NVSHMEM init returned OK (PE=0/2); device-state synchronization BEGIN
+[FlashMoE rank=1] NVSHMEM init returned OK (PE=1/2); device-state synchronization BEGIN
+rank, dtype, S, H, I, E, k, FlashMoE_Time(ms), error(%), EC, GPU, SM, Topology, MLPType, bM, bN0, bK0, bN1, bK1, threads, blocks/SM, SMs, blocks, rtol, atol, graph_launches, warmup, runs, workspace(MiB)
+[FlashMoE rank=0] NVSHMEM device-state synchronization OK
+[FlashMoE rank=1] NVSHMEM device-state synchronization OK
+0, bf16, 4096, 2048, 1408, 16, 2, 1.309879, 95.665681, 512, NVIDIA A100-SXM4-40GB, sm_80, SingleNode, Gated, 128, 64, 64, 128, 64, 128, 2, 108, 216, 8.0e-02, 8.0e-03, 8, 128, 128, 150.437008
+1, bf16, 4096, 2048, 1408, 16, 2, 1.309946, 96.144795, 512, NVIDIA A100-SXM4-40GB, sm_80, SingleNode, Gated, 128, 64, 64, 128, 64, 128, 2, 108, 216, 8.0e-02, 8.0e-03, 8, 128, 128, 150.437008

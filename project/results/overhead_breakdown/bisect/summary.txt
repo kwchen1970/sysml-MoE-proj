@@ -1,0 +1,7 @@
+3fc2b56 GOOD worst error 0.05765%  epi: prefer HYB17 as A/B base again
+94b2caa BAD  worst error 98.8108%  EPI28: pad fused C smem stride by +8 for bank conflicts.
+f161db1 BAD  worst error 98.8524%  EPI14: PreferL1 cache config on ARCH6 tip (NCU20).
+ae2444c GOOD worst error 0.075364%  EPI8: gate vs NCU10 (keep_bar).
+a62cb2f GOOD worst error 0.075722%  EPI11: NCU10-exact geometric GEMM0Sz/GEMM1Sz + gateCacheBytes.
+0e69f62 BAD  worst error 98.8091%  EPI13: ARCH6 tip + shared-A GEMM1 pS1=2.
+40c588f SKIP (run failed rc=1 rows=0 k=6)

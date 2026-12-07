@@ -1,0 +1,20 @@
+# bad: [148f1e697cf91c95d690907c3c5cc7e50f1353e5] Merge pull request #4 from kwchen1970/cursor/results-sweeps-c669
+# good: [2e577e97cd476586289aadb2962c855ccc37540f] Merge remote-tracking branch 'refs/remotes/origin/main'
+git bisect start '148f1e6' '2e577e9'
+# good: [3fc2b56813f3a6608d5bc421eb24ece6b9e11627] epi: prefer HYB17 as A/B base again
+git bisect good 3fc2b56813f3a6608d5bc421eb24ece6b9e11627
+# bad: [94b2caa1d4422743fa830d2e435ba2f1887e97bc] EPI28: pad fused C smem stride by +8 for bank conflicts.
+git bisect bad 94b2caa1d4422743fa830d2e435ba2f1887e97bc
+# bad: [f161db13792ff5f3aa7431f60493af4b8ec4d6b6] EPI14: PreferL1 cache config on ARCH6 tip (NCU20).
+git bisect bad f161db13792ff5f3aa7431f60493af4b8ec4d6b6
+# good: [ae2444c6a080913aac8a8586e6a897202520debd] EPI8: gate vs NCU10 (keep_bar).
+git bisect good ae2444c6a080913aac8a8586e6a897202520debd
+# good: [a62cb2f439ef1ff5ef758a5576e2bd0b962a5ece] EPI11: NCU10-exact geometric GEMM0Sz/GEMM1Sz + gateCacheBytes.
+git bisect good a62cb2f439ef1ff5ef758a5576e2bd0b962a5ece
+# bad: [0e69f62fd29350220549dd6c14d7a8d7ea515b8c] EPI13: ARCH6 tip + shared-A GEMM1 pS1=2.
+git bisect bad 0e69f62fd29350220549dd6c14d7a8d7ea515b8c
+# skip: [40c588f183957fcf7b8d8b52ee89bc6617abd684] EPI12: ARCH6 tip + two-pass ElementC reg-gate (drop gateCache).
+git bisect skip 40c588f183957fcf7b8d8b52ee89bc6617abd684
+# only skipped commits left to test
+# possible first bad commit: [0e69f62fd29350220549dd6c14d7a8d7ea515b8c] EPI13: ARCH6 tip + shared-A GEMM1 pS1=2.
+# possible first bad commit: [40c588f183957fcf7b8d8b52ee89bc6617abd684] EPI12: ARCH6 tip + two-pass ElementC reg-gate (drop gateCache).
