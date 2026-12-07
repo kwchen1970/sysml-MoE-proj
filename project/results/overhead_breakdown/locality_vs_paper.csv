@@ -1,0 +1,3 @@
+ngpu,S,E,I,top_k,lambda,optimized_plus_locality_ms,optimized_ms_same_run,source
+8,4096,32,2048,2,0.2,1.963096,3.049936,"branch cursor/locality-g8-g16-results-2060: project/results/locality_routing/headline_vs_fuse5.csv (median of 3)"
+16,4096,32,2048,2,0.2,3.027176,4.885424,"branch cursor/locality-g8-g16-results-2060: project/results/locality_routing/headline_vs_fuse5.csv (median of 3)"
