@@ -1,0 +1,32 @@
+running 'bash' '$PSCRATCH/moe_work/overnight/bisect_test.sh'
+3fc2b56 GOOD worst error 0.05765%  epi: prefer HYB17 as A/B base again
+Bisecting: 28 revisions left to test after this (roughly 5 steps)
+[94b2caa1d4422743fa830d2e435ba2f1887e97bc] EPI28: pad fused C smem stride by +8 for bank conflicts.
+running 'bash' '$PSCRATCH/moe_work/overnight/bisect_test.sh'
+94b2caa BAD  worst error 98.8108%  EPI28: pad fused C smem stride by +8 for bank conflicts.
+Bisecting: 13 revisions left to test after this (roughly 4 steps)
+[f161db13792ff5f3aa7431f60493af4b8ec4d6b6] EPI14: PreferL1 cache config on ARCH6 tip (NCU20).
+running 'bash' '$PSCRATCH/moe_work/overnight/bisect_test.sh'
+f161db1 BAD  worst error 98.8524%  EPI14: PreferL1 cache config on ARCH6 tip (NCU20).
+Bisecting: 6 revisions left to test after this (roughly 3 steps)
+[ae2444c6a080913aac8a8586e6a897202520debd] EPI8: gate vs NCU10 (keep_bar).
+running 'bash' '$PSCRATCH/moe_work/overnight/bisect_test.sh'
+ae2444c GOOD worst error 0.075364%  EPI8: gate vs NCU10 (keep_bar).
+Bisecting: 3 revisions left to test after this (roughly 2 steps)
+[a62cb2f439ef1ff5ef758a5576e2bd0b962a5ece] EPI11: NCU10-exact geometric GEMM0Sz/GEMM1Sz + gateCacheBytes.
+running 'bash' '$PSCRATCH/moe_work/overnight/bisect_test.sh'
+a62cb2f GOOD worst error 0.075722%  EPI11: NCU10-exact geometric GEMM0Sz/GEMM1Sz + gateCacheBytes.
+Bisecting: 1 revision left to test after this (roughly 1 step)
+[0e69f62fd29350220549dd6c14d7a8d7ea515b8c] EPI13: ARCH6 tip + shared-A GEMM1 pS1=2.
+running 'bash' '$PSCRATCH/moe_work/overnight/bisect_test.sh'
+0e69f62 BAD  worst error 98.8091%  EPI13: ARCH6 tip + shared-A GEMM1 pS1=2.
+Bisecting: 0 revisions left to test after this (roughly 0 steps)
+[40c588f183957fcf7b8d8b52ee89bc6617abd684] EPI12: ARCH6 tip + two-pass ElementC reg-gate (drop gateCache).
+running 'bash' '$PSCRATCH/moe_work/overnight/bisect_test.sh'
+40c588f SKIP (run failed rc=1 rows=0 k=6)
+There are only 'skip'ped commits left to test.
+The first bad commit could be any of:
+40c588f183957fcf7b8d8b52ee89bc6617abd684
+0e69f62fd29350220549dd6c14d7a8d7ea515b8c
+We cannot bisect more!
+error: bisect run cannot continue any more

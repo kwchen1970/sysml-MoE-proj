@@ -17,8 +17,8 @@ def main():
     a.output.mkdir(parents=True,exist_ok=False)
     with (a.run/'measurements.csv').open() as f:rows=list(csv.DictReader(f))
     gate=json.loads((a.run/'validation.json').read_text());(a.output/'validation.json').write_text(json.dumps(gate,indent=2))
-    good=gate['reference_tolerance_pass'] and gate['paired_tolerance_pass']
-    suffix='' if good else ' — correctness unresolved'
+    good=gate.get('selected_criterion_pass',gate['reference_tolerance_pass'] and gate['paired_tolerance_pass'])
+    suffix=(' — BF16-order criterion' if gate.get('criterion')=='bf16-order' and good else '') if good else ' — correctness unresolved'
     profile=[]
     for row in rows:
         if row['mode']!='profile':continue

@@ -1,0 +1,4 @@
+version,k,ngpu,E,window_ms,nontask_ms,nontask_pct,startup_ms,steady_ms,tail_ms,startup_pct,steady_pct,tail_pct
+fuse5,2,8,16,3.2891,2.5944,78.88,0.1197,2.2558,0.2189,3.64,68.58,6.66
+fuse5,2,8,64,3.3489,2.2982,68.63,0.1243,2.0148,0.1592,3.71,60.16,4.75
+fuse5,2,8,128,3.7229,2.2681,60.92,0.1181,1.9977,0.1523,3.17,53.66,4.09

@@ -1,0 +1,5 @@
+rank, dtype, S, H, I, E, k, FlashMoE_Time(ms), error(%), EC, GPU, SM, Topology, MLPType, bM, bN0, bK0, bN1, bK1, threads, blocks/SM, SMs, blocks, rtol, atol, graph_launches, warmup, runs, workspace(MiB)
+1, bf16, 4096, 2048, 1408, 16, 6, 4.142331, 0.059772, 1536, NVIDIA A100-SXM4-40GB, sm_80, SingleNode, Gated, 128, 128, 64, 128, 64, 128, 2, 108, 216, 8.0e-02, 8.0e-03, 8, 128, 128, 450.992702
+2, bf16, 4096, 2048, 1408, 16, 6, 4.142382, 0.064147, 1536, NVIDIA A100-SXM4-40GB, sm_80, SingleNode, Gated, 128, 128, 64, 128, 64, 128, 2, 108, 216, 8.0e-02, 8.0e-03, 8, 128, 128, 450.992702
+3, bf16, 4096, 2048, 1408, 16, 6, 4.142398, 0.075722, 1536, NVIDIA A100-SXM4-40GB, sm_80, SingleNode, Gated, 128, 128, 64, 128, 64, 128, 2, 108, 216, 8.0e-02, 8.0e-03, 8, 128, 128, 450.992702
+0, bf16, 4096, 2048, 1408, 16, 6, 4.142454, 0.073373, 1536, NVIDIA A100-SXM4-40GB, sm_80, SingleNode, Gated, 128, 128, 64, 128, 64, 128, 2, 108, 216, 8.0e-02, 8.0e-03, 8, 128, 128, 450.992702

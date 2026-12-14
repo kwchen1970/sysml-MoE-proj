@@ -1,0 +1,9 @@
+panel,gpus,top_k,E,I,baseline,optimized_speedup,combined_speedup,combined_is
+one node,1,2,16,1408,original kernel 2e577e9,1.497,1.514,optimized + bitmap + affinity
+one node,1,2,128,1408,original kernel 2e577e9,1.351,1.357,optimized + bitmap + affinity
+one node,1,6,128,1408,original kernel 2e577e9,1.183,1.127,optimized + bitmap + affinity
+one node,4,2,16,1408,original kernel 2e577e9,1.225,1.219,optimized + bitmap + affinity
+one node,4,2,128,1408,original kernel 2e577e9,1.306,1.308,optimized + bitmap + affinity
+one node,4,6,128,1408,original kernel 2e577e9,1.097,1.081,optimized + bitmap + affinity
+across nodes,8,2,32,2048,paper FlashMoE,0.994,1.542,optimized + locality (lambda 0.2)
+across nodes,16,2,32,2048,paper FlashMoE,1.035,1.661,optimized + locality (lambda 0.2)

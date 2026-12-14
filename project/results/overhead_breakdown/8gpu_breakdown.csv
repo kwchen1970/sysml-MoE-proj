@@ -1,0 +1,4 @@
+version,k,ngpu,E,n,processors,span_ms,latency_ms,bound_ms,useful_ms,padding_ms,gemm_slack_ms,combine_ms,other_task_ms,wait_ms,other_ms,coord_pct,trace_inflation_pct
+fuse5,2,8,16,3,215,3.2935,nan,0.7516,0.4543,0.0,0.2231,0.0173,0.0,2.4381,0.1038,77.1795,nan
+fuse5,2,8,64,3,215,3.3914,nan,1.0825,0.4543,0.0,0.3063,0.2901,0.0,2.1842,0.1247,68.0824,nan
+fuse5,2,8,128,3,215,3.7433,nan,1.4771,0.4543,0.4543,0.2321,0.3141,0.0,2.0887,0.1775,60.5403,nan
