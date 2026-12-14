@@ -1,0 +1,72 @@
+Team 36 FlashMoE scheduler — host verification
+Compiler: c++ (Debian 14.2.0-19) 14.2.0
+No CUDA compiler, GPU, Slurm allocation or A100 measurement in this run.
+Elapsed times below belong to tests on the host.
+
+$ python3 project/tests/scheduler/cpu_check.py
+Seed streams, routing replay, overwrite and wrong-seed checks passed
+tail/vote/poll/profile (0, 0, 0, 0)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (0, 0, 0, 1)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (0, 0, 1, 0)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (0, 0, 1, 1)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (0, 1, 0, 0)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (0, 1, 0, 1)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (0, 1, 1, 0)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (0, 1, 1, 1)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (1, 0, 0, 0)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (1, 0, 0, 1)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (1, 0, 1, 0)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (1, 0, 1, 1)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (1, 1, 0, 0)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (1, 1, 0, 1)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (1, 1, 1, 0)
+11 scenarios x 2 consecutive epochs passed
+tail/vote/poll/profile (1, 1, 1, 1)
+11 scenarios x 2 consecutive epochs passed
+
+$ python3 -m unittest discover -s project/tests/scheduler -v
+test_collector_through_plot_and_refuse_incomplete (test_pipeline.Pipeline.test_collector_through_plot_and_refuse_incomplete) ... ok
+test_controls_missing_ranks_profile_work_and_seed (test_pipeline.Pipeline.test_controls_missing_ranks_profile_work_and_seed) ... ok
+test_pairing_and_confirmation (test_pipeline.Pipeline.test_pairing_and_confirmation) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.871s
+
+OK
+
+$ mkdir -p csrc/cmake-build-release
+$ python3 -m unittest discover -s project/tests/expert_granularity -v
+test_rank_aggregation_and_all_figure_formats (test_comparison.ComparisonTests.test_rank_aggregation_and_all_figure_formats) ... Saved comparison figures and CSVs to /workspace/scratch/2a4e409b064d/sysml-MoE-proj-main/csrc/cmake-build-release/tmp6o901t9j/figures
+Ranks are not independent repetitions. Task counts are normalized per GPU.
+Waiting is not an attribution of scheduler overhead.
+ok
+test_four_gpus_share_allocated_visibility (test_launch.LaunchTests.test_four_gpus_share_allocated_visibility) ... ok
+test_rejects_unsupported_counts (test_launch.LaunchTests.test_rejects_unsupported_counts) ... ok
+test_single_gpu_preserves_existing_binding (test_launch.LaunchTests.test_single_gpu_preserves_existing_binding) ... ok
+test_intervals_analysis_and_plots (test_pipeline.PipelineTests.test_intervals_analysis_and_plots) ... Recorded processor block-time only. Spans are per rank; GPU clocks are never aligned.
+ok
+test_max_rank_before_repetition_statistics (test_pipeline.PipelineTests.test_max_rank_before_repetition_statistics) ... ok
+test_rank_validation (test_pipeline.PipelineTests.test_rank_validation) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 4.632s
+
+OK
+
+Shell syntax: passed for study.sbatch and submit.sh.
+Mock Slurm graph: five submissions linked with expected dependencies and arguments.
+Mock Slurm stages: eight configure/build pairs and sixteen unit-test step commands checked.

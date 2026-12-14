@@ -1,0 +1,31 @@
+gpus,case,S_per_GPU,H,I,E,k,bM,candidate,historical_baseline_ms,historical_baseline_sd_ms,fresh_baseline_ms,candidate_ms,reduction_pct,speedup,paired_sd_ms,paired_reduction_CI,gpu_correctness,scheduler_counter_change
+1,e16,4096,2048,1408,16,6,128,tail,4.475053,0.022499508116845753,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,e16,4096,2048,1408,16,6,128,vote,4.475053,0.022499508116845753,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,e16,4096,2048,1408,16,6,128,poll,4.475053,0.022499508116845753,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,e64,4096,2048,1408,64,6,128,tail,4.8106306,0.007687035533936476,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,e64,4096,2048,1408,64,6,128,vote,4.8106306,0.007687035533936476,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,e64,4096,2048,1408,64,6,128,poll,4.8106306,0.007687035533936476,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,e128,4096,2048,1408,128,6,128,tail,6.3902938,0.04051829265529356,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,e128,4096,2048,1408,128,6,128,vote,6.3902938,0.04051829265529356,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,e128,4096,2048,1408,128,6,128,poll,6.3902938,0.04051829265529356,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,small,1024,2048,512,16,2,128,tail,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,small,1024,2048,512,16,2,128,vote,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,small,1024,2048,512,16,2,128,poll,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,top2,4096,2048,2048,16,2,128,tail,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,top2,4096,2048,2048,16,2,128,vote,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+1,top2,4096,2048,2048,16,2,128,poll,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,e16,4096,2048,1408,16,6,128,tail,4.3919792,0.00570112644132716,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,e16,4096,2048,1408,16,6,128,vote,4.3919792,0.00570112644132716,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,e16,4096,2048,1408,16,6,128,poll,4.3919792,0.00570112644132716,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,e64,4096,2048,1408,64,6,128,tail,4.6455144,0.003465239068231828,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,e64,4096,2048,1408,64,6,128,vote,4.6455144,0.003465239068231828,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,e64,4096,2048,1408,64,6,128,poll,4.6455144,0.003465239068231828,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,e128,4096,2048,1408,128,6,128,tail,6.6324032,0.03681132162392461,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,e128,4096,2048,1408,128,6,128,vote,6.6324032,0.03681132162392461,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,e128,4096,2048,1408,128,6,128,poll,6.6324032,0.03681132162392461,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,small,1024,2048,512,16,2,128,tail,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,small,1024,2048,512,16,2,128,vote,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,small,1024,2048,512,16,2,128,poll,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,top2,4096,2048,2048,16,2,128,tail,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,top2,4096,2048,2048,16,2,128,vote,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured
+4,top2,4096,2048,2048,16,2,128,poll,not in v2 study,not in v2 study,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,unmeasured,untested on GPU,unmeasured

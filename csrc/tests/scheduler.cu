@@ -3,6 +3,10 @@
 //
 // unit tests for the scheduler
 
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+#include <string>
 #include <cuda/atomic>
 #include <cuda/cmath>
 #include <cub/cub.cuh>
@@ -30,33 +34,30 @@ struct __align__(8) MockTask {
   uint8_t consumed;
 };
 
+// Optionally give only every fourth parent children, leaving holes in storage.
+__host__ __device__ constexpr uint fanout(uint parent, uint width, bool skew) {
+  return (!skew || parent % 4 == 0) ? width : 0U;
+}
+
 // --- roles ---
 template<int producers>
 __device__ void run_producer(
   MockTask *__restrict__ const&taskQueue,
   uint32_t *__restrict__ const&tQHeads, // shared: length Q (doorbells)
   uint32_t *__restrict__ const&interrupts, // shared: length Q
-  const uint32_t &q) {
-  uint32_t cursor = 0;
+  const uint32_t &q, const uint32_t active) {
   uint32_t interrupt = 0;
-  cuda::atomic_ref<uint32_t, cuda::thread_scope_block> inr{*(interrupts + q)};
+  cuda::atomic_ref<uint32_t, cuda::thread_scope_block> inr{*(interrupts + q / flashmoe::WARP_SIZE)};
   cuda::atomic_ref<uint32_t, cuda::thread_scope_block> tqh{*(tQHeads + q)};
   // producers will only produce one task but will wait until interrupt before terminating.
   // this confirms that the scheduler did interrupt them.
-  MockTask task{};
-  task.consumed = 0;
-  task.reproduce = 1;
-  task.v = 1;
-  task.parentIdx = q; // to ensure unique slot for reproduced tasks
-  // Delay to simulate realistic execution as the producer waits for remote tokens before
-  // generating task descriptors
-  jitter_spin((q + 1u) * 0x9E3779B9u + cursor + q);
-  // produce one task
-  // qIdx = q + cursor * producers
-  const auto qIdx = flashmoe::DQ::next<flashmoe::DQType::stride, producers>(q, cursor);
-  taskQueue[qIdx] = task;
-  cuda::std::ignore = tqh.fetch_add(1, cuda::memory_order_release);
-  cursor++;
+  if (q < active) {
+    MockTask task{1, static_cast<uint16_t>(q), 1, 0};
+    jitter_spin((q + 1u) * 0x9E3779B9u + q);
+    const auto qIdx = flashmoe::DQ::next<flashmoe::DQType::stride, producers>(q, 0);
+    taskQueue[qIdx] = task;
+    cuda::std::ignore = tqh.fetch_add(1, cuda::memory_order_release);
+  }
   interrupt = inr.load(cuda::memory_order_acquire);
   while (!interrupt) {
     interrupt = inr.load(cuda::memory_order_acquire);
@@ -80,7 +81,7 @@ __device__ void run_consumer(MockTask *__restrict__ const&taskQueue,
                              flashmoe::TQSignal *__restrict__ const&tqSignalQ, // init {0,0}
                              uint32_t *__restrict__ gTQHeads, // init{0}
                              const uint32_t N,
-                             const uint32_t tN) {
+                             const uint32_t tN, const bool skew, uint* visits) {
   // Track previous task_queue_index to detect changes.
   uint32_t prevSig = 0U;
   cuda::atomic_ref<uint64_t, cuda::thread_scope_device> doorbell{*reinterpret_cast<uint64_t *>(tqSignalQ + pid)};
@@ -103,7 +104,8 @@ __device__ void run_consumer(MockTask *__restrict__ const&taskQueue,
         sqd.store(flashmoe::ready, cuda::memory_order_relaxed);
         prevSig = sig.signal;
         const auto qIdx = sig.decodeSig();
-        // simulated work
+        // An independent counter exposes duplicate execution even if two writes agree.
+        atomicAdd(visits + qIdx, 1U);
         task = taskQueue[qIdx];
         task.v += 1;
         task.consumed = 1;
@@ -129,15 +131,18 @@ __device__ void run_consumer(MockTask *__restrict__ const&taskQueue,
       // produce tN tasks afterward
       const uint32_t base = N + task.parentIdx * tN;
       auto *__restrict__ tQNext = taskQueue + base;
-      for (uint32_t i = threadIdx.x; i < tN; i += threads) {
+      const uint children = fanout(task.parentIdx, tN, skew);
+      for (uint32_t i = threadIdx.x; i < children; i += threads) {
         tQNext[i] = nextTask;
       }
       __syncthreads();
       if (!threadIdx.x) {
         cuda::atomic_ref<uint32_t, cuda::thread_scope_device> gth{*(gTQHeads + task.parentIdx)};
-        cuda::std::ignore = gth.fetch_add(tN, cuda::memory_order_release);
+        cuda::std::ignore = gth.fetch_add(children, cuda::memory_order_release);
       }
     }
+    // All readers must finish with shared state before lane 0 replaces it.
+    __syncthreads();
   }
 }
 
@@ -149,10 +154,10 @@ __global__ void testSchedulerE2E(
   uint32_t *__restrict__ statusQueue, // length = P, init Observed(0)
   flashmoe::TQSignal *__restrict__ tqSignalQ, // length = P, init {0,0}
   uint32_t *__restrict__ gTQHeads, // length = M, init 0
-  const uint32_t tN) {
+  const uint32_t tN, const uint32_t active, const bool skew, uint* visits) {
   constexpr int producers = threads - flashmoe::scheduler::SCHEDULER_COUNT;
-  const uint32_t num_primary_tasks = producers;
-  const uint32_t num_spawned_tasks = producers * tN;
+  const uint32_t num_primary_tasks = active;
+  const uint32_t num_spawned_tasks = (skew ? (active + 3) / 4 : active) * tN;
   // each producer produces one which gets spawned as tN additional tasks.
   const auto taskBoundV = num_primary_tasks + num_spawned_tasks;
   constexpr uint32_t L_bitset = flashmoe::nSI<flashmoe::scheduler::SCHEDULER_COUNT>(producers);
@@ -204,113 +209,106 @@ __global__ void testSchedulerE2E(
     if (warp_id() == 0) {
       // call scheduler
       scheduler::start<producers>(scratch, bitset, num_consumers, divisor, tN,
-                                  num_primary_tasks, producers, interrupts, tQHeads_sh, gTQHeads, taskBound,
+                                  num_primary_tasks, active, interrupts, tQHeads_sh, gTQHeads, taskBound,
                                   readyQ, statusQueue, tqSignalQ);
     } else {
-      run_producer<producers>(taskQueue, tQHeads_sh, interrupts, threadIdx.x - scheduler::SCHEDULER_COUNT);
+      run_producer<producers>(taskQueue, tQHeads_sh, interrupts, threadIdx.x - scheduler::SCHEDULER_COUNT, active);
     }
     return;
   }
 
   // Consumer CTAs everyone else
   const uint32_t pid = b - 1;
-  run_consumer<threads>(taskQueue, pid, statusQueue, tqSignalQ, gTQHeads, num_primary_tasks, tN);
+  run_consumer<threads>(taskQueue, pid, statusQueue, tqSignalQ, gTQHeads, num_primary_tasks, tN, skew, visits);
 }
 
-template<int threads>
-__global__ void verify(const MockTask *__restrict__ tQ, const uint n, uint *__restrict__ failures) {
-  const uint tid = blockIdx.x * threads + threadIdx.x;
-  uint tally = 0;
-  for (uint i = tid; i < n; i += threads * gridDim.x) {
-    const auto task = tQ[i];
-    tally += (task.consumed == 0) ? 1U : 0U;
+__global__ void verify(const MockTask* tasks, const uint* visits, uint slots,
+                       uint active, uint width, bool skew, const uint* status,
+                       const flashmoe::TQSignal* mailboxes, uint consumers,
+                       const uint* heads, uint producers, uint* failures) {
+  const uint i = blockIdx.x * blockDim.x + threadIdx.x;
+  uint errors = 0;
+  if (i < slots) {
+    const bool primary = i < active;
+    const bool live = primary || (width && fanout((i - active) / width, width, skew));
+    errors += visits[i] != static_cast<uint>(live);
+    if (live) errors += !tasks[i].consumed || tasks[i].v != (primary ? 2U : 3U);
   }
-  __syncthreads();
-  using BlockReduce = cub::BlockReduce<uint, threads>;
-  __shared__ typename BlockReduce::TempStorage ts;
-  const uint total = BlockReduce(ts).Sum(tally);
-  if (threadIdx.x == 0) {
-    atomicAdd(failures, total);
+  if (i < consumers) {
+    errors += status[i] != flashmoe::observed || mailboxes[i].signal || mailboxes[i].interrupt;
   }
+  if (i < producers) errors += heads[i] != 0;
+  if (errors) atomicAdd(failures, errors);
 }
 
-void kickstart(const int argc, char **argv) {
-  int blocks = 64;
-  uint32_t n_spawned = 64;
-  uint32_t post_runs = 0;
-  if (argc > 1) {
-    blocks = std::stoi(argv[1]);
-  }
-  if (argc > 2) {
-    n_spawned = std::stoi(argv[2]);
-  }
-  if (argc > 3) {
-    post_runs = std::stoi(argv[3]);
-  }
+// Arguments preserve the old grid-block, fan-out and repeat positions.
+void kickstart(int argc, char** argv) {
   constexpr uint threads = 128;
-  if (blocks < 2) {
-    throw std::invalid_argument("blocks must be >= 2");
+  constexpr uint producers = threads - flashmoe::scheduler::SCHEDULER_COUNT;
+  const int blocks = argc > 1 ? std::stoi(argv[1]) : 64;
+  const int width = argc > 2 ? std::stoi(argv[2]) : 64;
+  const int repeats = argc > 3 ? std::stoi(argv[3]) : 0;
+  const int active = argc > 4 ? std::stoi(argv[4]) : static_cast<int>(producers);
+  const bool skew = argc > 5 && std::stoi(argv[5]) != 0;
+  if (blocks < 2 || blocks > flashmoe::scheduler::MAX_PROCESSORS + 1 ||
+      width < 0 || repeats < 0 || active < 0 || active > static_cast<int>(producers) ||
+      (1ULL + width) * producers > std::numeric_limits<int>::max()) {
+    throw std::invalid_argument("Invalid grid size, fan-out, repeat count or active producer count");
   }
-  MockTask *taskQ = nullptr;
-  flashmoe::TQSignal *tqs = nullptr;
-  uint32_t *statusQueue = nullptr;
-  uint32_t *tQHeads = nullptr;
-  uint *failures = nullptr;
-
-  constexpr auto producers = threads - flashmoe::scheduler::SCHEDULER_COUNT;
-  constexpr auto num_primary_tasks = producers;
-  const auto num_spawned_tasks = producers * n_spawned;
-  const auto totalTasks = num_primary_tasks + num_spawned_tasks;
-  const int consumers = blocks - 1;
+  const uint consumers = blocks - 1;
+  const uint slots = active * (1U + width);
+  const uint allocated = std::max(1U, slots);
+  const auto sharedSize = sizeof(uint) * (2 * (producers + consumers) +
+      flashmoe::nSI(producers, static_cast<uint>(flashmoe::scheduler::SCHEDULER_COUNT)) + 1);
   const cuda::fast_mod_div<uint> divisor(consumers);
-  if (consumers > flashmoe::scheduler::SCHEDULER_COUNT * flashmoe::scheduler::MAX_PROCESSORS) {
-    throw std::invalid_argument(std::string("blocks - 1 must be <= ")
-      .append(std::to_string(flashmoe::scheduler::MAX_PROCESSORS)));
-  }
-
-  cudaSetDevice(0);
+  CHECK_CUDA(cudaSetDevice(0));
   cudaStream_t stream;
-  cudaStreamCreate(&stream);
+  CHECK_CUDA(cudaStreamCreate(&stream));
+  MockTask* taskQ;
+  flashmoe::TQSignal* mailboxes;
+  uint *status, *heads, *visits, *failures;
+  CHECK_CUDA(cudaMallocAsync(&taskQ, sizeof(MockTask) * allocated, stream));
+  CHECK_CUDA(cudaMallocAsync(&mailboxes, sizeof(*mailboxes) * consumers, stream));
+  CHECK_CUDA(cudaMallocAsync(&status, sizeof(uint) * consumers, stream));
+  CHECK_CUDA(cudaMallocAsync(&heads, sizeof(uint) * producers, stream));
+  CHECK_CUDA(cudaMallocAsync(&visits, sizeof(uint) * allocated, stream));
+  CHECK_CUDA(cudaMallocAsync(&failures, sizeof(uint), stream));
+  CHECK_CUDA(cudaMemsetAsync(mailboxes, 0, sizeof(*mailboxes) * consumers, stream));
+  CHECK_CUDA(cudaMemsetAsync(status, 0, sizeof(uint) * consumers, stream));
+  CHECK_CUDA(cudaMemsetAsync(heads, 0, sizeof(uint) * producers, stream));
+  CHECK_CUDA(cudaMemsetAsync(failures, 0, sizeof(uint), stream));
 
-  cudaMallocAsync(&taskQ, sizeof(MockTask) * totalTasks, stream);
-  cudaMallocAsync(&statusQueue, sizeof(uint32_t) * consumers, stream);
-  static_assert(flashmoe::ReadySignal::observed == 0);
-  cudaMemsetAsync(statusQueue, flashmoe::ReadySignal::observed,
-                  sizeof(uint32_t) * consumers, stream);
-  cudaMallocAsync(&tQHeads, sizeof(uint32_t) * producers, stream);
-  cudaMemsetAsync(tQHeads, 0, sizeof(uint32_t) * producers, stream);
-  cudaMallocAsync(&tqs, sizeof(flashmoe::TQSignal) * consumers, stream);
-  cudaMemsetAsync(tqs, 0, sizeof(flashmoe::TQSignal) * consumers, stream);
-
-  constexpr auto bitSetSize = flashmoe::nSI<flashmoe::scheduler::SCHEDULER_COUNT>(producers);
-  const size_t sharedSize = sizeof(uint32_t) * (2 * (producers + consumers) + bitSetSize + 1);
-  testSchedulerE2E<threads><<<blocks, threads, sharedSize, stream>>>(divisor, taskQ, statusQueue, tqs, tQHeads,
-                                                                     n_spawned);
-  CHECK_CUDA(cudaPeekAtLastError());
-  cudaMallocAsync(&failures, sizeof(uint), stream);
-  cudaMemsetAsync(failures, 0, sizeof(uint), stream);
-  const uint vBlocks = cuda::ceil_div(totalTasks, threads);
-  verify<threads><<<vBlocks, threads, 0, stream>>>(taskQ, totalTasks, failures);
-  uint h_failures;
-  cudaMemcpyAsync(&h_failures, failures, sizeof(uint), cudaMemcpyDeviceToHost, stream);
-  CHECK_CUDA(cudaStreamSynchronize(stream));
-  for (int i = 0; i < post_runs; ++i) {
-    testSchedulerE2E<threads><<<blocks, threads, sharedSize, stream>>>(divisor, taskQ, statusQueue, tqs, tQHeads,
-                                                                       n_spawned);
+  const uint verifyBlocks = cuda::ceil_div(std::max({allocated, consumers, producers}), threads);
+  for (int launch = 0; launch <= repeats; ++launch) {
+    // Do not reset the protocol here. A stale credit, head or interrupt must fail.
+    CHECK_CUDA(cudaMemsetAsync(taskQ, 0, sizeof(MockTask) * allocated, stream));
+    CHECK_CUDA(cudaMemsetAsync(visits, 0, sizeof(uint) * allocated, stream));
+    testSchedulerE2E<threads><<<blocks, threads, sharedSize, stream>>>(
+        divisor, taskQ, status, mailboxes, heads, width, active, skew, visits);
+    CHECK_CUDA(cudaGetLastError());
+    verify<<<verifyBlocks, threads, 0, stream>>>(taskQ, visits, slots, active, width,
+        skew, status, mailboxes, consumers, heads, producers, failures);
+    CHECK_CUDA(cudaGetLastError());
   }
-  cudaFreeAsync(taskQ, stream);
-  cudaFreeAsync(tqs, stream);
-  cudaFreeAsync(tQHeads, stream);
-  cudaFreeAsync(statusQueue, stream);
-  cudaFreeAsync(failures, stream);
-  const float failure_percent = (static_cast<float>(h_failures) / static_cast<float>(totalTasks)) * 100.f;
-  printf("blocks,threads,producers,consumers,totalTasks,error(%%)\n");
-  printf("%d,%d,%d,%d,%d,%f\n", blocks, threads, producers, consumers, totalTasks, failure_percent);
+  uint errors = 0;
+  CHECK_CUDA(cudaMemcpyAsync(&errors, failures, sizeof(uint), cudaMemcpyDeviceToHost, stream));
   CHECK_CUDA(cudaStreamSynchronize(stream));
-  cudaStreamDestroy(stream);
+  for (void* buffer : {static_cast<void*>(taskQ), static_cast<void*>(mailboxes),
+                       static_cast<void*>(status), static_cast<void*>(heads),
+                       static_cast<void*>(visits), static_cast<void*>(failures)}) {
+    CHECK_CUDA(cudaFreeAsync(buffer, stream));
+  }
+  CHECK_CUDA(cudaStreamSynchronize(stream));
+  CHECK_CUDA(cudaStreamDestroy(stream));
+  const uint tasks = active + (skew ? (active + 3) / 4 : active) * width;
+  const double denominator = std::max(1.0, static_cast<double>(tasks) * (1.0 + repeats));
+  std::printf("blocks,threads,producers,consumers,totalTasks,error(%%)\n");
+  std::printf("%d,%u,%u,%u,%u,%f\n", blocks, threads, producers, consumers, tasks, 100.0 * errors / denominator);
+  std::fprintf(stderr, "processors=%u active=%d fanout=%d skew=%d launches=%d failures=%u\n",
+              consumers, active, width, static_cast<int>(skew), repeats + 1, errors);
+  if (errors) throw std::runtime_error("Scheduler task or epoch reset verification failed");
 }
 
-// ./testScheduler <consumers> <n_spawned>
-int main(const int argc, char **argv) {
+int main(int argc, char** argv) {
   kickstart(argc, argv);
 }
